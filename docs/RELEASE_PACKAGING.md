@@ -10,8 +10,8 @@ Produce standalone, portable distribution packages for both target platforms:
 
 ## Versioning Standard
 
-OGS Launcher follows semantic versioning (`X.Y.Z`, such as `0.2.0`):
-- Release tags follow the pattern `v<version>` (e.g., `v0.2.0`).
+OGS Launcher follows semantic versioning (`X.Y.Z`, such as `0.3.0`):
+- Release tags follow the pattern `v<version>` (e.g., `v0.3.0`).
 - Standard releases are published as "Latest" on GitHub Releases (dropping previous alpha designations and prerelease flags).
 - Version strings are strictly verified to ensure clean semver syntax (`^[0-9]+\.[0-9]+\.[0-9]+$`).
 
@@ -99,41 +99,41 @@ Triggered via `workflow_dispatch` on `main`:
 ### Windows x64 (PowerShell)
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\release\build_release_package.ps1 -Version 0.2.0
+powershell -ExecutionPolicy Bypass -File .\scripts\release\build_release_package.ps1 -Version 0.3.0
 ```
 
 Optional flags:
 - Skip tests during local development:
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\release\build_release_package.ps1 -Version 0.2.0 -SkipTests
+powershell -ExecutionPolicy Bypass -File .\scripts\release\build_release_package.ps1 -Version 0.3.0 -SkipTests
 ```
 - Skip zip packaging (staging only):
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\release\build_release_package.ps1 -Version 0.2.0 -SkipZip
+powershell -ExecutionPolicy Bypass -File .\scripts\release\build_release_package.ps1 -Version 0.3.0 -SkipZip
 ```
 - Explicit tool paths:
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\release\build_release_package.ps1 -Version 0.2.0 -GodotPath "C:\Custom\godot.exe" -RcEditPath "C:\Custom\rcedit-x64.exe"
+powershell -ExecutionPolicy Bypass -File .\scripts\release\build_release_package.ps1 -Version 0.3.0 -GodotPath "C:\Custom\godot.exe" -RcEditPath "C:\Custom\rcedit-x64.exe"
 ```
 
 ### Linux x86_64 (Bash)
 
 ```bash
-bash ./scripts/release/build_release_package.sh --version 0.2.0
+bash ./scripts/release/build_release_package.sh --version 0.3.0
 ```
 
 Optional flags:
 - Skip tests during local development:
 ```bash
-bash ./scripts/release/build_release_package.sh --version 0.2.0 --skip-tests
+bash ./scripts/release/build_release_package.sh --version 0.3.0 --skip-tests
 ```
 - Skip `.tar.gz` archive packaging (staging only):
 ```bash
-bash ./scripts/release/build_release_package.sh --version 0.2.0 --skip-archive
+bash ./scripts/release/build_release_package.sh --version 0.3.0 --skip-archive
 ```
 - Explicit Godot binary path:
 ```bash
-bash ./scripts/release/build_release_package.sh --version 0.2.0 --godot-path /opt/godot/Godot_v4.7.2-stable_linux.x86_64
+bash ./scripts/release/build_release_package.sh --version 0.3.0 --godot-path /opt/godot/Godot_v4.7.2-stable_linux.x86_64
 ```
 - Show CLI help:
 ```bash
@@ -200,4 +200,5 @@ tar -tzvf "artifacts/release/OGS-Launcher-linux-x86_64-<version>.tar.gz"
 | 0.1.3-alpha | v0.1.3-alpha | 2026-04-03 | Pre-release |
 | 0.1.4-alpha | v0.1.4-alpha | 2026-04-10 | Pre-release |
 | 0.1.5-alpha | v0.1.5-alpha | 2026-04-17 | Pre-release |
-| 0.2.0 | v0.2.0 | 2026-11-01 | Latest (Full Release) |
+| 0.2.0 | v0.2.0 | 2026-11-01 | Full Release |
+| 0.3.0 | v0.3.0 | 2026-12-14 | Latest (Full Release) |

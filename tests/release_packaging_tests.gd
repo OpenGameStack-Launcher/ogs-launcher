@@ -59,6 +59,7 @@ func _test_semantic_version_validation(results: Dictionary) -> void:
 	var valid_versions: Array[String] = [
 		"0.1.6",
 		"0.2.0",
+		"0.3.0",
 		"1.0.0",
 		"2.14.3",
 		"0.0.1",
@@ -235,12 +236,13 @@ func _test_ci_and_release_workflows(results: Dictionary) -> void:
 		else:
 			_expect(false, "Failed to open .agents/skills/release-management/SKILL.md for reading", results)
 
-## Test 7: Verifies ProjectSettings application/config/version, build_release_package.ps1, and build_release_package.sh default versions match.
+## Test 7: Verifies ProjectSettings application/config/version, main.tscn, build_release_package.ps1, and build_release_package.sh default versions match.
 func _test_launcher_version_sync(results: Dictionary) -> void:
 	var config_ver: String = String(ProjectSettings.get_setting("application/config/version", ""))
 	var semver_regex: RegEx = RegEx.new()
 	semver_regex.compile("^[0-9]+\\.[0-9]+\\.[0-9]+$")
 	_expect(semver_regex.search(config_ver) != null, "ProjectSettings application/config/version ('%s') must follow strict X.Y.Z semver" % config_ver, results)
+	_expect(config_ver == "0.3.0", "ProjectSettings application/config/version must equal '0.3.0' (got '%s')" % config_ver, results)
 	
 	var script_file: FileAccess = FileAccess.open("res://scripts/release/build_release_package.ps1", FileAccess.READ)
 	if script_file != null:
@@ -255,8 +257,17 @@ func _test_launcher_version_sync(results: Dictionary) -> void:
 		var sh_script_content: String = sh_script_file.get_as_text()
 		sh_script_file.close()
 		_expect(sh_script_content.contains("VERSION=\"%s\"" % config_ver), "build_release_package.sh default VERSION must match ProjectSettings version '%s'" % config_ver, results)
+		_expect(sh_script_content.contains("(default: %s)" % config_ver), "build_release_package.sh --version help text must match ProjectSettings version '%s'" % config_ver, results)
 	else:
 		_expect(false, "Failed to open build_release_package.sh for version sync check", results)
+
+	var main_scene_file: FileAccess = FileAccess.open("res://main.tscn", FileAccess.READ)
+	if main_scene_file != null:
+		var main_scene_content: String = main_scene_file.get_as_text()
+		main_scene_file.close()
+		_expect(main_scene_content.contains("text = \"v%s\"" % config_ver), "main.tscn SidebarVersionLabel text must match ProjectSettings version 'v%s'" % config_ver, results)
+	else:
+		_expect(false, "Failed to open main.tscn for version sync check", results)
 
 ## Helper to record test results.
 func _expect(condition: bool, message: String, results: Dictionary) -> void:
