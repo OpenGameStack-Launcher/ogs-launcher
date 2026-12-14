@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VERSION="0.2.0"
+VERSION="0.3.0"
 GODOT_ARG=""
 SKIP_TESTS=0
 SKIP_ARCHIVE=0
@@ -15,7 +15,7 @@ usage() {
 Usage: build_release_package.sh [options]
 
 Options:
-  --version <version>      Release version string (default: 0.2.0)
+  --version <version>      Release version string (default: 0.3.0)
   --godot-path <path>      Explicit path to Godot 4.7.2 Linux executable
   --skip-tests             Skip running the headless test suite before export
   --skip-archive           Stage release files without creating .tar.gz or .sha256
