@@ -29,7 +29,7 @@ godot --headless --script res://tests/test_runner.gd
 Expected output:
 ```
 TestRunner: Test library isolated to C:\Users\[user]\AppData\Local/OGS_TEST/Library
-tests passed: 2676
+tests passed: 2747
 tests failed: 0
 TestRunner: Cleaned up test library at C:\Users\[user]\AppData\Local/OGS_TEST/Library
 ```
@@ -84,7 +84,7 @@ The test runner will clean up this custom path after tests complete.
 
 Unit tests validate pure logic without instantiating UI nodes. These run quickly and focus on data validation, parsing, and business logic.
 
-**Current unit test suites (31 total, 38 suites across all categories, 2676 passing tests):**
+**Current unit test suites (31 total, 38 suites across all categories, 2747 passing tests):**
 
 - **[tests/stack_manifest_tests.gd](tests/stack_manifest_tests.gd)** - Validates `ogs_stack.json` loading, schema compliance, and error codes.
   - Valid manifests pass
@@ -113,10 +113,13 @@ Unit tests validate pure logic without instantiating UI nodes. These run quickly
   - Invalid project directory rejected
   - Nonexistent tool executable rejected
   - Tool-specific arguments built correctly (Godot, Git, VSCodium, Blender, unknown)
-  - Git launch arguments include `--cd=<project_dir>`
-  - VSCodium launch arguments include workspace project path and optional target file
-  - Fallback executable discovery for Git (`git-bash.exe`, `cmd/git.exe`, `bin/git.exe`) and VSCodium (`VSCodium.exe`, `codium`, `bin/codium`)
-  - Automatic detection and injection of portable Git (`git.path` and `git.enabled`) into `.vscode/settings.json` when Git is pinned in `ogs_stack.json`
+  - Git launch arguments include `--cd=<project_dir>` on Windows and omit `--cd` on Linux
+  - VSCodium launch arguments include workspace project path, optional target file, and `--no-sandbox` on Linux (for Ubuntu 26.04 LTS AppArmor compatibility)
+  - Fallback executable discovery for Git (`git-bash.exe`, `cmd/git.exe`, `bin/git.exe`, `bin/git`), VSCodium (`VSCodium.exe`, `codium`, `bin/codium`), GIMP (`AppRun` on Linux, `bin/gimp`, `gimp`), and unpacked Linux AppImages (`AppRun` for `krita`, `gimp`, `audacity`, and generic tool directories)
+  - Cross-platform portable Git wiring (`_configure_vscodium_git`) into `.vscode/settings.json` (`bin/git` on Linux, `cmd/git.exe` on Windows, and preferring CLI binaries over `git-bash.exe` in local `ogs_tools/`)
+  - Interactive Linux Git terminal launch (`find_linux_terminal()`, `build_linux_git_terminal_command()`): validates preference order (`x-terminal-emulator`, `gnome-terminal`, `kgx`, `konsole`, `xfce4-terminal`, `xterm`), POSIX-quoted `project_dir`, `PATH` prepending, and `LaunchError.TOOL_NOT_FOUND` when no terminal emulator exists
+  - Pre-launch Unix execute permission guard (`ensure_unix_execute_permission()`): restores `UNIX_EXECUTE_OWNER` (preserving read/write bits or falling back to `0755`), skips Windows, and propagates permission failures cleanly
+  - Central Library `ogs_metadata.json` `executable_path` traversal rejection via `PathUtils.is_path_under_root()`
   - Recursive Godot project discovery (`_find_first_project_godot`) skips `ogs_tools/` directory while discovering `project.godot` files in developer directories (including `tools/`)
   - Local toolchain resolution (`resolve_local_ogs_tool`): checks `<project_dir>/ogs_tools/<id>_<version>/` using `ogs_metadata.json` (`executable_path`), fallback heuristic executable discovery, missing directory handling, and directory traversal rejection
   - Force offline launch resolution (`_test_launch_local_ogs_tools_and_force_offline`): verifies tool execution resolves from local `ogs_tools/` when `path` is omitted in `ogs_stack.json`, and returns `LaunchError.TOOL_NOT_FOUND` while strictly blocking Central Library fallback when `force_offline == true`
@@ -168,6 +171,7 @@ Unit tests validate pure logic without instantiating UI nodes. These run quickly
   - Tool metadata retrieval (path, size, modification time)
   - Tool validation with integrity checks
   - Library summary generation
+  - Cross-platform `resolve_git_executable()` resolution (`bin/git` on Linux vs `cmd/git.exe` on Windows)
 
 - **[tests/tool_extractor_tests.gd](tests/tool_extractor_tests.gd)** - Validates multi-format tool archive extraction, security checks, and Unix permissions.
   - Multi-format `validate_archive()` and `extract_to_library()` acceptance/rejection across mocked Windows, macOS, and Linux host OSes (`.zip`, `.tar.gz`, `.tgz`, `.tar.xz`, `.AppImage`, and unsupported formats)
@@ -351,7 +355,7 @@ Unit tests validate pure logic without instantiating UI nodes. These run quickly
   - Safely handles empty strings and trims leading/trailing whitespace
   - Normalizes relative paths and simplifies parent traversals
   - Preserves Godot URI schemes (`res://`, `user://`) while normalizing path components
-  - Validates root directory containment via `is_path_under_root()`
+  - Validates root directory containment via `is_path_under_root()` (case-sensitive on Linux/Unix, case-insensitive on Windows)
 
 - **[tests/release_packaging_tests.gd](tests/release_packaging_tests.gd)** - Validates release packaging contract, export presets, semantic version rules, and workflow files.
   - Windows Desktop preset defined in `export_presets.cfg` without hardcoded machine paths or private keys
@@ -510,6 +514,7 @@ Scene tests instantiate UI nodes and verify controller behaviors. These are simi
   - Clear buttons enabled (`clear_button_enabled = true`) across `ProjectsRootPath`, `MirrorRootPath`, and `MirrorRepoPath` LineEdit controls
   - Network UI offline state test updated to verify `MirrorRepoClearButton` (and `AddRemoteProjectButton`) disabled state and descriptive tooltip when offline mode is active
   - Startup tools catalog and connectivity lifecycle (`_test_startup_tools_and_connectivity_lifecycle`): verifies initiating connectivity check and tool refresh at startup, immediate sidebar status update to "● Online" on Projects page without requiring navigation, catalog data preservation on page change, and safe disposal of in-flight `HTTPRequest` nodes on application close
+  - Cross-platform config and library root resolution (`_test_config_and_library_root_resolution`): verifies `_resolve_ogs_root_path()` resolves `$HOME/.config/ogs-launcher` on Linux (falling back to `user_data_dir/OGS`) and `%LOCALAPPDATA%/OGS` on Windows, and verifies `_resolve_library_root_path()` aligns with `PathResolver.get_library_root()` (`library` on Linux, `Library` on Windows)
 
 - **[tests/tools_page_scene_tests.gd](tests/tools_page_scene_tests.gd)** - Scene tests for Tools page UI.
   - Tools/Download tab nodes exist
@@ -544,6 +549,7 @@ Scene tests instantiate UI nodes and verify controller behaviors. These are simi
   - Godot-only pruning: text and script files are pruned when VSCodium is not in the project stack
   - Double-click activation: double-clicking a file emits file_activated signal while double-clicking a folder toggles collapse
   - Stack fallback: when active tool IDs are omitted in load_project, reads tool IDs from project ogs_stack.json
+  - Case-sensitive context menu path containment (`_test_context_menu_case_sensitive_containment`): verifies `_on_context_menu_id_pressed()` uses `PathUtils.is_path_under_root()` to reject mismatched-case paths on Linux while preserving Windows case-insensitive containment and URI/relative-path/empty-root guards
 
 ### Startup Tests (Initialization Verification)
 
