@@ -48,7 +48,10 @@ In Frozen Stacks v3.0, code editing and version control tools operate with speci
    - Resolves the matching host-platform entry via `MirrorRepository.get_tool_entry()` (preferring explicit `platform` matches while preserving schema v1 legacy fallback)
    - Stages the archive preserving its real suffix (`.zip`, `.tar.gz`, `.tgz`, `.tar.xz`, or `.AppImage`)
    - Verifies the SHA-256 hash matches the manifest entry
-   - Extracts the tool to the Central Library (`%LOCALAPPDATA%/OGS/Library/[tool_id]/[version]/` on Windows, `~/.config/ogs-launcher/library/[tool_id]/[version]/` on Linux/macOS)
+   - Extracts the tool via `ToolExtractor` to the Central Library (`%LOCALAPPDATA%/OGS/Library/[tool_id]/[version]/` on Windows, `~/.config/ogs-launcher/library/[tool_id]/[version]/` on Linux/macOS):
+     - `.zip` archives on all platforms (automatically restoring `0755` Unix executable permissions on Linux for standalone binaries and launch scripts in `target_dir` and `target_dir/bin/`)
+     - `.tar.gz`, `.tgz`, and `.tar.xz` tarballs on Linux via `/bin/tar` after pre-extraction entry security inspection, using `--no-same-owner` and automatic `--strip-components` stripping for single-root wrapper directories
+     - `.AppImage` bundles on Linux via install-time `--appimage-extract` inside an isolated staging directory under `target_dir`, flattening `squashfs-root/` so `AppRun` resides directly at `[LIBRARY_ROOT]/[tool_id]/[version]/AppRun` (`0755`) without requiring runtime `libfuse2` on Ubuntu 26.04 LTS
    - Writes `ogs_metadata.json` (`{"executable_path": ...}`) into the extracted tool directory across both local mirror (`MirrorHydrator`) and remote repository (`RemoteMirrorHydrator`) hydration for portable executable resolution
 3. **Project Usage:** Projects reference these tools via their `ogs_stack.json` manifests, creating a "frozen stack" for that specific project.
 
