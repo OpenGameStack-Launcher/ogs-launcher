@@ -59,6 +59,14 @@ This document lists recurring security pitfalls and checks for contributors. Use
 - Zip-Slip and Identifier Validation: Enforces `PathUtils.is_path_under_root()` and `_is_safe_zip_path()` for `.zip` archives and rejects path separators or `..` in `tool_id` and `version`.
 - Redacted Extraction Logging: Emits extraction lifecycle events through `OgsLogger` using redacted path keys (`local_path`, `system_path`) and non-identifying metadata (`tool_id`, `version`, `archive_format`, `file_count`).
 
+## Seal for Delivery Hardening
+
+- Symlink Containment Validation: During `ProjectSealToolCopier` tool copying, `_resolve_and_validate_symlink()` rejects empty targets, disallowed prefixes (drive colons `:` or leading `\`), absolute targets outside the source tool root, and relative `..` traversals that escape (or exit and re-enter) the source or destination tool roots per `PathUtils.is_path_under_root()`.
+- Normalized Relative Symlink Recreation: Validated symlinks are normalized and recreated at the destination using relative paths via `DirAccess.create_link()`, preventing host-specific absolute references and avoiding redundant library duplication inside `ogs_tools/`.
+- Symlink-Safe Rollback & Cleanup: `ProjectSealer._remove_dir_recursive()`, `ProjectSealer._rollback()`, and `ProjectSealToolCopier._remove_dir_recursive_no_symlink_follow()` check `DirAccess.is_link()` before `DirAccess.current_is_dir()` (including on the target root path itself), unlinking symlinks directly with `DirAccess.remove_absolute()` so directory symlinks are never traversed during cleanup.
+- Linux Archive Command Injection & Partial Cleanup Guards: `ProjectSealArchiver._package_tar_gz()` rejects archive or project paths starting with `-` before invoking `/bin/tar -czf <archive_path> -C <project_path> .`, terminates spawned processes on cooperative cancellation, and deletes partial `.tar.gz` or `.zip` artifacts on failure or cancellation.
+- Redacted Sealing Telemetry: `ProjectSealToolCopier`, `ProjectSealArchiver`, `ProjectSealer`, and `SealController` log sealing lifecycle events (`seal_symlink_rejected`, `seal_tool_unix_metadata_preserved`, `sealed_archive_*`) via `OgsLogger` with redacted `system_path` and `local_path` keys.
+
 ## Testing Expectations
 
 - Add unit tests for validation, path handling, and offline guards.

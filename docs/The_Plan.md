@@ -336,6 +336,11 @@ Granular, actionable items for the Tools/Projects page redesign:
     *   [x] Cross-platform VSCodium Git wiring (`_configure_vscodium_git()`, `_resolve_local_git_cli()`, `LibraryManager.resolve_git_executable()`) resolving `bin/git` on Linux and `cmd/git.exe` on Windows across local `ogs_tools/` and Central Library while avoiding `git-bash.exe`
     *   [x] Linux VSCodium `--no-sandbox` launch flag (Ubuntu 26.04 LTS AppArmor compatibility), unpacked AppImage `AppRun` discovery (`krita`, `gimp`, `audacity`, and generic tools) plus explicit `gimp` discovery, interactive Linux Git terminal launch (`x-terminal-emulator`, `gnome-terminal`, `kgx`, `konsole`, `xfce4-terminal`, `xterm`), and pre-launch `ensure_unix_execute_permission()` guard
     *   [x] Added cross-platform unit tests across `tests/tool_launcher_tests.gd`, `tests/project_explorer_tests.gd`, `tests/main_scene_tests.gd`, `tests/library_manager_tests.gd`, and `tests/path_utils_tests.gd` (38 test suites passing, 2747 total tests with zero failures)
+*   [x] Dual-OS Linux Seal for Delivery (.tar.gz, Unix Permissions & Symlinks) (Issue #194) - 100% Complete ✅
+    *   [x] `ProjectSealToolCopier`: Preserves POSIX file permissions (`0755` executable bits on `bin/git`, `libexec/git-core/*`, `AppRun`, and native binaries) via `FileAccess.get_unix_permissions()` / `set_unix_permissions()`, detects symlinks with `DirAccess.is_link()` before directory recursion, validates containment via `PathUtils.is_path_under_root()`, recreates contained links as normalized relative symlinks via `DirAccess.create_link()`, and rejects escaping symlinks with `OgsLogger` events
+    *   [x] `ProjectSealArchiver`: Preserves Windows `.zip` (`ZIPPacker`) packaging while adding Linux `<Project>_Sealed_<Timestamp>.tar.gz` packaging via `/bin/tar -czf`, cooperative cancellation (`OS.execute_with_pipe()` / `OS.kill()`), partial `.tar.gz` cleanup, `Step 2/2: Creating archive` progress reporting, and `archive_path` + backward-compatible `zip_path` return metadata
+    *   [x] `ProjectSealer` & `SealController`: Populates `sealed_archive` alongside `sealed_zip`, guards `_remove_dir_recursive()` and `_rollback()` with `DirAccess.is_link()` checks, adapts pre-seal `.tar.gz` / `.zip` confirmation copy, emits `seal_completed(success, archive_path)`, and opens parent directories for both formats
+    *   [x] Added 10 unit/scene tests across `tests/project_sealer_tests.gd` and `tests/seal_controller_tests.gd` and registered `project_seal_archiver.gd` in `tests/test_runner.gd` (38 test suites passing, 2768 total tests with zero failures)
 
 **Progress Dialog Modularity:**
 *   [x] Refactor progress dialog to support:
@@ -446,7 +451,7 @@ Granular, actionable items for the Tools/Projects page redesign:
     *   Tools page scene tests: node existence, status updates, button state management
     *   ProgressController unit tests: inline tracking, phase transitions, signal emission
 *   **Refactoring:** Controller pattern established (Projects, Layout, Seal, Tools, Progress)
-*   **Manual Testing:** Split into two tiers: Editor-mode (9 tests) and Installed-Build (7 tests). See [MANUAL_TESTING.md](MANUAL_TESTING.md).
+*   **Manual Testing:** Split into two tiers: Editor-mode (29 tests) and Installed-Build (7 tests). See [MANUAL_TESTING.md](MANUAL_TESTING.md).
 *   **Seal UX Hardening (Mar 13, 2026):** Seal for Delivery async refactor + Open Sealed Folder fix
 *   **Alpha Distribution (Mar 13, 2026):** GitHub Release v0.1.0-alpha published, website live with download links
 
@@ -685,6 +690,13 @@ Granular, actionable items for the Tools/Projects page redesign:
 - Added Linux `--no-sandbox` launch arguments for VSCodium on Ubuntu 26.04 LTS, `AppRun` discovery for unpacked AppImages plus explicit `gimp` discovery, interactive terminal emulator launch for Portable Git (`find_linux_terminal()`, `build_linux_git_terminal_command()`), and pre-launch `ensure_unix_execute_permission()` repair with `OgsLogger` reporting.
 - Synchronized `docs/FROZEN_STACKS.md`, `docs/TESTING.md`, `docs/MANUAL_TESTING.md`, and `docs/The_Plan.md`.
 - 38 test suites passing (2747 total tests) with zero failures.
+
+**Dual-OS Linux Seal for Delivery (.tar.gz, Unix Permissions & Symlinks) (Issue #194, Dec 14, 2026):**
+- Updated `ProjectSealToolCopier` (`scripts/projects/project_seal_tool_copier.gd`) to preserve Unix file permissions (`FileAccess.get_unix_permissions()` / `set_unix_permissions()`) on Linux, detect symlinks via `DirAccess.is_link()` before directory recursion, validate symlink containment via `PathUtils.is_path_under_root()`, recreate contained links as normalized relative symlinks (`DirAccess.create_link()`), and reject escaping symlinks with `OgsLogger` logging and partial cleanup.
+- Updated `ProjectSealArchiver` (`scripts/projects/project_seal_archiver.gd`) to preserve Windows `.zip` (`ZIPPacker`) packaging while adding Linux `<Project>_Sealed_<Timestamp>.tar.gz` packaging via `/bin/tar -czf` with cooperative cancellation (`OS.execute_with_pipe()` / `OS.kill()`), partial `.tar.gz` cleanup, `Step 2/2: Creating archive` progress reporting, and `archive_path` + backward-compatible `zip_path` metadata.
+- Updated `ProjectSealer` (`scripts/projects/project_sealer.gd`) and `SealController` (`scripts/launcher/seal_controller.gd`) to propagate `os_name_provider`, populate `sealed_archive` alongside `sealed_zip`, guard `_remove_dir_recursive()` and `_rollback()` against following symlinks via `DirAccess.is_link()`, adapt `.tar.gz` / `.zip` confirmation notice copy, emit `seal_completed(success, archive_path)`, and open destination parent folders cleanly for both archive formats.
+- Synchronized `docs/Design_Doc.md`, `docs/SECURITY_CONSIDERATIONS.md`, `docs/TESTING.md`, `docs/MANUAL_TESTING.md`, and `docs/The_Plan.md`.
+- 38 test suites passing (2768 total tests) with zero failures.
 
 **Next: Mid-Term Enhancements (Phase 3 - March-May 2026)**
 - Multi-select downloads and download queue management

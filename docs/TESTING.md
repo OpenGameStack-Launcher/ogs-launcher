@@ -29,7 +29,7 @@ godot --headless --script res://tests/test_runner.gd
 Expected output:
 ```
 TestRunner: Test library isolated to C:\Users\[user]\AppData\Local/OGS_TEST/Library
-tests passed: 2747
+tests passed: 2768
 tests failed: 0
 TestRunner: Cleaned up test library at C:\Users\[user]\AppData\Local/OGS_TEST/Library
 ```
@@ -84,7 +84,7 @@ The test runner will clean up this custom path after tests complete.
 
 Unit tests validate pure logic without instantiating UI nodes. These run quickly and focus on data validation, parsing, and business logic.
 
-**Current unit test suites (31 total, 38 suites across all categories, 2747 passing tests):**
+**Current unit test suites (31 total, 38 suites across all categories, 2768 passing tests):**
 
 - **[tests/stack_manifest_tests.gd](tests/stack_manifest_tests.gd)** - Validates `ogs_stack.json` loading, schema compliance, and error codes.
   - Valid manifests pass
@@ -220,7 +220,14 @@ Unit tests validate pure logic without instantiating UI nodes. These run quickly
   - Full disk state rollback upon user cancellation or mid-seal failure restoring pre-seal project snapshot
   - Preservation of pre-existing ogs_tools subdirectories and user notes during rollback
   - Preservation of developer-authored tools/ directories and custom automation scripts (e.g. tools/build_helper.py) untouched during rollback
-  - Clean deletion of newly copied tool directories, partial zip archives, and transient offline configurations
+  - Clean deletion of newly copied tool directories, partial `.zip` or `.tar.gz` archives, and transient offline configurations
+  - Linux `.tar.gz` archive naming (`<Project>_Sealed_<Timestamp>.tar.gz`), `/bin/tar -czf` command invocation, `Step 2/2: Creating archive` progress reporting, and `archive_path` / `zip_path` metadata via mocked host-OS and command-runner seams
+  - Cooperative cancellation and non-zero `/bin/tar` exit code cleanup deleting partial `.tar.gz` artifacts
+  - `ProjectSealer` `sealed_archive` and `sealed_zip` metadata and rollback cleanup for `.tar.gz` failures
+  - Symlink-safe rollback deletion (`ProjectSealer._remove_dir_recursive`) unlinking file and directory symlinks without descending outside `ogs_tools/`
+  - `ProjectSealToolCopier` symlink containment validation (accepting safe relative/internal links and rejecting drive prefixes, `..` escapes, bounce escapes, and external absolute paths), normalized relative link recreation, and end-to-end rollback with redacted `seal_symlink_rejected` logging
+  - `ProjectSealToolCopier` Unix file permission preservation (`0755` / `0644`) on Linux mode without altering Windows copying
+  - Symlink-safe recursive file counting (`count_files_recursive`) counting symlinks as single entries without traversing directory symlinks
 
 - **[tests/mirror_repository_tests.gd](tests/mirror_repository_tests.gd)** - Validates local and remote `repository.json` loading, schema compliance, and platform filtering.
   - Valid manifests load correctly
@@ -328,6 +335,10 @@ Unit tests validate pure logic without instantiating UI nodes. These run quickly
   - Thousands comma formatting for large file counts (e.g. 1,234 of 5,678 files)
   - Zero-file edge case handling reporting 100% cleanly without division by zero
   - Error occurrence cleanly hiding progress bar, displaying error details, and re-enabling Close button
+  - Host-OS-aware confirmation notice copy (`.tar.gz` on Linux vs `.zip` on Windows via `os_name_provider`)
+  - Completion view display and `shell_open_handler` parent folder navigation for both `sealed_archive` (`.tar.gz`) and legacy `sealed_zip` (`.zip`) keys
+  - Linux `Step 2/2: Creating archive` progress label formatting
+  - Asynchronous Linux sealing emitting `seal_completed(true, <tar_gz_path>)` and wiring Open Sealed Folder navigation
 
 - **[tests/tools_page_controller_tests.gd](tests/tools_page_controller_tests.gd)** - Validates ToolsPageController thread lifecycle, cleanup, and dynamic count badges.
   - Predelete joins active tool removal thread

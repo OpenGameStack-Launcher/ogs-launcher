@@ -1784,9 +1784,57 @@ dir "$env:LOCALAPPDATA\OGS\"
 
 ---
 
+### Editor Test 29: Dual-OS Linux Seal for Delivery (.tar.gz, Unix Permissions & Symlinks) (Ubuntu 26.04 LTS)
+
+**Objective:** Verify that sealing a project on Ubuntu 26.04 LTS preserves Unix executable permissions (`0755`) and contained relative symlinks inside `ogs_tools/`, outputs `<Project>_Sealed_<Timestamp>.tar.gz`, and extracts cleanly on an air-gapped Linux host with all tools immediately runnable.
+
+**Prerequisites:**
+- Ubuntu 26.04 LTS (or compatible Linux desktop) running OGS Launcher.
+- A ready project containing Portable Git (`git`, e.g. `dugite-native` with `bin/git` and `libexec/git-core/*`) and at least one unpacked AppImage or symlinked Linux tool (e.g. `krita`, `gimp`, or `godot`) installed in `~/.config/ogs-launcher/library/`.
+
+**Steps:**
+1. Open the project on the **Projects** page and switch to **Project Details -> Policy**.
+2. Click **"Seal for Delivery"**.
+3. Inspect the confirmation notice in `SealDialog`:
+   - Confirm the advisory text specifies `"standalone .tar.gz archive"` (not `.zip`).
+4. Click **Confirm**:
+   - Confirm Step 1 displays `"Step 1/2: Copying tools (X of Y files)"` and Step 2 displays `"Step 2/2: Creating archive (X of Y files)"`.
+5. When sealing completes:
+   - Confirm `StatusLabel` shows `"✓ Project sealed successfully!"`.
+   - Confirm `OutputLabel` displays `Archive: <Project>_Sealed_<Timestamp>.tar.gz` and the archive size.
+   - Click **"Open Sealed Folder"** and confirm the Linux file manager opens the parent directory containing the `.tar.gz` archive.
+6. Air-gapped extraction & verification:
+   - Extract the archive in an isolated directory (or on a disconnected Ubuntu 26.04 LTS host):
+     ```bash
+     mkdir -p /tmp/sealed_verify && tar -xzf <Project>_Sealed_<Timestamp>.tar.gz -C /tmp/sealed_verify
+     ```
+   - Verify `ogs_config.json` has `"force_offline": true`.
+   - Verify executable bits (`-rwxr-xr-x` / `0755`) and relative symlinks remain intact:
+     ```bash
+     ls -la /tmp/sealed_verify/ogs_tools/git_*/bin/git
+     find /tmp/sealed_verify/ogs_tools -type l -exec ls -ld {} +
+     ```
+   - Open `/tmp/sealed_verify` in OGS Launcher with network disconnected and launch Portable Git and the configured engine/AppImage tool from **Toolchain**.
+
+**Expected Results:**
+- [x] Confirmation notice accurately references `.tar.gz` on Linux.
+- [x] Progress phase transitions cleanly from `Step 1/2: Copying tools` to `Step 2/2: Creating archive`.
+- [x] Output archive `<Project>_Sealed_<Timestamp>.tar.gz` is created and Open Sealed Folder opens its parent directory.
+- [x] Extracted `ogs_tools/` binaries retain `0755` executable permissions and relative symlinks without dangling or absolute host-path links.
+- [x] Portable Git (`bin/git`) and unpacked AppImage tools launch immediately on an air-gapped Ubuntu host.
+
+**Pass Criteria:**
+- Sealed `.tar.gz` extracts without permission or symlink errors and launches all pinned tools offline.
+
+**If test fails:**
+- Check `~/.config/ogs-launcher/logs/ogs_launcher.log` for `seal_symlink_rejected`, `seal_unix_permission_failed`, or `sealed_archive_failed`.
+- Verify `/bin/tar` is available and `ProjectSealToolCopier`, `ProjectSealArchiver`, and `SealController` behave as expected.
+
+---
+
 ## Summary: Editor Testing Checklist
 
-After completing Editor Tests 1-28, fill in this table:
+After completing Editor Tests 1-29, fill in this table:
 
 | Test | Status | Notes | Blockers |
 |------|--------|-------|----------|
@@ -1821,6 +1869,7 @@ After completing Editor Tests 1-28, fill in this table:
 | 26: Compact Dialogs & Input Validation | ✅/⚠️/❌ | | |
 | 27: Tools Page Library Footer & Path | ✅/⚠️/❌ | | |
 | 28: Dual-OS Linux Launch & Config Root | ✅/⚠️/❌ | | |
+| 29: Dual-OS Linux Seal for Delivery (.tar.gz) | ✅/⚠️/❌ | | |
 
 ---
 
@@ -2298,4 +2347,4 @@ After completing all editor tests, move to installed-build testing with same rep
 
 ---
 
-Last updated: **December 14, 2026** (Added Dual-OS Linux launch semantics, config root alignment, and Ubuntu 26.04 LTS verification steps)
+Last updated: **December 14, 2026** (Added Dual-OS Linux Seal for Delivery `.tar.gz`, Unix permissions, and symlink verification steps)

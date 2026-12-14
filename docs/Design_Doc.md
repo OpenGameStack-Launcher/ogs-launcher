@@ -233,9 +233,9 @@ To provide instantaneous feedback on network status and eliminate user confusion
 ### 2.20 Two-Phase Determinate File-Count Progress Reporting (ProjectSealer & SealController)
 To provide transparency during packaging and eliminate ambiguity from generic indeterminate elapsed-second timers, the "Seal for Delivery" workflow implements two-phase determinate file-count progress reporting:
 *   **Step 1/2: Copying Tools (`ProjectSealToolCopier`):** Before starting file operations, `ProjectSealToolCopier._count_files_recursive()` pre-counts the total number of files across all tool directories in the Central Library referenced by `ogs_stack.json`. As each file is copied into `./ogs_tools/`, it emits monotonic progress notifications (`phase = "Step 1/2: Copying tools"`, `current`, `total`).
-*   **Step 2/2: Creating ZIP Archive (`ProjectSealArchiver`):** Before archive compression, `ProjectSealArchiver._collect_files_recursive()` collects and sorts all project files into `files_to_pack`. As each file finishes packing into the ZIP archive, it emits progress notifications (`phase = "Step 2/2: Creating ZIP archive"`, `current`, `total`).
+*   **Step 2/2: Creating Sealed Archive (`ProjectSealArchiver`):** Before archive creation, `ProjectSealArchiver._collect_files_recursive()` collects all project files without descending into symlinked directories. On Windows/non-Linux hosts, it sorts `files_to_pack` and packs each file into a `.zip` archive via `ZIPPacker` (`phase = "Step 2/2: Creating ZIP archive"`). On Linux, it packages the project directory into `<Project>_Sealed_<Timestamp>.tar.gz` via `/bin/tar -czf` (`phase = "Step 2/2: Creating archive"`), preserving POSIX executable permissions (`0755`) and contained relative symlinks inside `ogs_tools/`.
 *   **Thread-Safe UI Synchronization (`SealController`):** Worker thread progress updates are protected by `_progress_mutex` and scheduled to the main thread via `call_deferred("_apply_progress_to_ui")`. The progress bar (`SealProgressBar`) is configured in determinate mode (`min_value = 0`, `max_value = 100`, `indeterminate = false`), advancing from 0% to 100% in Phase 1, resetting cleanly to 0% at the start of Phase 2, and advancing to 100% upon completion.
-*   **Thousands Separator Formatting:** File counts in `StatusLabel` and `OutputLabel` are formatted using comma separators via `format_number()` (e.g. `Step 1/2: Copying tools (1,234 of 5,678 files)` and `Step 2/2: Creating ZIP archive (4,200 of 5,678 files)`).
+*   **Thousands Separator Formatting:** File counts in `StatusLabel` and `OutputLabel` are formatted using comma separators via `format_number()` (e.g. `Step 1/2: Copying tools (1,234 of 5,678 files)`, `Step 2/2: Creating ZIP archive (4,200 of 5,678 files)` on Windows, and `Step 2/2: Creating archive (4,200 of 5,678 files)` on Linux).
 *   **Clean Edge Case Handling:** If a phase processes 0 files, progress is reported as 100% without division-by-zero errors. Upon error or success, the progress bar is hidden, the dialog Close button is re-enabled, and summary information is presented.
 
 ---
@@ -256,7 +256,7 @@ To provide transparency during packaging and eliminate ambiguity from generic in
 *   **Target User:** Government Program Offices, Classified Labs.
 *   **Context:** Secure environment receiving the "Sealed" deliverable.
 *   **Workflow:**
-    1.  **Reception:** The Government receives a "Sealed Artifact" (Zip or HDD).
+    1.  **Reception:** The Government receives a "Sealed Artifact" (`.zip`, `.tar.gz`, or HDD).
     2.  **Verification:** The Launcher validates that the tools inside the local `./ogs_tools/` directory match the hashes in `ogs_stack.json`.
     3.  **Isolation:** The Launcher detects the `force_offline=true` flag in the project config and disables all "Check for Updates" or "Asset Library" features.
 
@@ -302,7 +302,7 @@ This is the critical utility that converts a **State 1 (Linked)** project into a
 
 **The "Seal" Workflow:**
 1.  **Inventory Scan:** The Launcher parses `ogs_stack.json` to identify all required tools.
-2.  **Binary Embedding:** The Launcher physically copies the specific tool binaries from the **Central Library** into the project's local `./ogs_tools/` directory.
+2.  **Binary Embedding:** The Launcher physically copies the specific tool binaries from the **Central Library** into the project's local `./ogs_tools/` directory (`ProjectSealToolCopier`). On Linux, `ProjectSealToolCopier` preserves POSIX file permission bits (including `0755` executables for `bin/git`, `libexec/git-core/*`, `AppRun`, and native binaries), validates symlink targets with `PathUtils.is_path_under_root()`, and recreates contained links as normalized relative symlinks via `DirAccess.create_link()`.
 3.  **Config Injection (`ogs_config.json`):**
     *   Generates a local config file in the project root.
     *   Sets `"force_offline": true`.
@@ -310,11 +310,11 @@ This is the critical utility that converts a **State 1 (Linked)** project into a
 4.  **Sanitization:**
     *   Removes contractor-specific user preferences and temporary build caches (`.godot`).
     *   Removes `.gitignore` (or modifies it) so the tools are now seen as part of the directory.
-5.  **Packaging:** Zips the entire folder structure into a timestamped artifact (e.g., `Project_Name_Sealed_20251101.zip`).
+5.  **Packaging (`ProjectSealArchiver`):** Packages the entire project directory into a host-native timestamped artifact in the project's parent folder: `<Project>_Sealed_<Timestamp>.zip` via `ZIPPacker` on Windows (or non-Linux hosts), and `<Project>_Sealed_<Timestamp>.tar.gz` via `/bin/tar -czf <archive_path> -C <project_path> .` on Linux to preserve Unix permissions and relative symlinks for immediate air-gapped execution.
 
 ### 6.1 Seal Dialog UX, Confirmation State, and Asynchronous Packaging
 When the user clicks "Seal for Delivery" on a ready project, `SealController.seal_for_delivery()` presents a pre-seal confirmation view rather than immediately starting heavy background operations. The dialog and lifecycle provide clear visual feedback, explicit user confirmation, and defensive window chrome guards:
-*   **Pre-Seal Confirmation View:** Displays the resolved target project name from `ogs_stack.json` (or folder name fallback), canonical stack tools formatted via `ToolCategoryMapper.get_display_name()`, and a multi-minute packaging advisory notice.
+*   **Pre-Seal Confirmation View:** Displays the resolved target project name from `ogs_stack.json` (or folder name fallback), canonical stack tools formatted via `ToolCategoryMapper.get_display_name()`, and a host-aware multi-minute packaging advisory notice describing a standalone `.tar.gz` archive on Linux or `.zip` archive on Windows.
 *   **Explicit Confirmation Actions:** Bottom action buttons display Confirm (PrimaryButton) and Cancel (SecondaryButton). Clicking Cancel dismisses the dialog immediately without touching files or starting threads; clicking Confirm transitions the dialog in-place into active sealing.
 *   **Borderless Dialog Chrome and Styled Header:** `SealDialog` is configured with `borderless = true`, unresizable window flags, and empty close theme icons to remove the OS titlebar close button. An internal `HeaderBar` with an 18px `HeaderTitle` ("Seal for Delivery") and horizontal separator provides clean window structure.
 *   **Modal Dismissal Protection:** Intercepts `close_requested` on `SealDialog` to block window dismissal while background worker threads are actively sealing.
@@ -326,13 +326,13 @@ When the user clicks "Seal for Delivery" on a ready project, `SealController.sea
 ### 6.2 Cooperative Thread Cancellation, Filesystem Snapshots, and Atomic Rollback
 To ensure that aborted operations or mid-seal I/O errors never leave a project directory in a dirty or corrupted state, `ProjectSealer` (`scripts/projects/project_sealer.gd`) integrates defensive snapshotting, cooperative thread cancellation, and atomic rollback:
 *   **Pre-Seal Filesystem Snapshot:** Before any disk mutations begin, `_capture_pre_seal_snapshot(project_path)` captures the state of the project directory:
-    *   *Tools Directory:* Checks if `<project_path>/tools` exists and records the exact names of all pre-existing subdirectories and files.
+    *   *Tools Directory:* Checks if `<project_path>/ogs_tools` exists and records the exact names of all pre-existing subdirectories and symlinks.
     *   *Configuration:* Checks if `<project_path>/ogs_config.json` exists and preserves its exact text contents in memory.
-*   **Thread-Safe Cooperative Cancellation:** `ProjectSealer` exposes thread-safe `request_cancel()` and `is_cancelled()` methods protected by `_cancel_mutex`. A cancellation `Callable` is passed through to `ProjectSealToolCopier.copy_tools_to_local()` and `ProjectSealArchiver.create_sealed_zip()`.
-*   **Granular Loop Evaluation:** Cancellation checks evaluate before directory creation, before copying each file, before creating or appending to the ZIP archive, and within the 1 MB chunk read/write buffer loops of both the tool copier and the ZIP archiver. Open `FileAccess` handles and `ZIPPacker` instances are closed immediately upon cancellation, releasing Windows file locks before filesystem cleanup.
+*   **Thread-Safe Cooperative Cancellation:** `ProjectSealer` exposes thread-safe `request_cancel()` and `is_cancelled()` methods protected by `_cancel_mutex`. A cancellation `Callable` is passed through to `ProjectSealToolCopier.copy_tools_to_local()` and `ProjectSealArchiver.create_sealed_archive()` (and backward-compatible `create_sealed_zip()`).
+*   **Granular Loop Evaluation:** Cancellation checks evaluate before directory creation, before copying each file, before creating or appending to the archive, within the 1 MB chunk read/write buffer loops of `ProjectSealToolCopier` and the ZIP archiver, and during non-blocking `/bin/tar` pipe polling via `OS.execute_with_pipe()` and `OS.kill()`. Open `FileAccess` handles and `ZIPPacker` instances are closed immediately upon cancellation, releasing file locks before filesystem cleanup.
 *   **Atomic State Rollback:** When cancellation is requested or when an unrecoverable failure occurs at any stage:
-    *   *Partial Archive Cleanup:* Removes any partial or corrupted `<ProjectName>_Sealed_<Timestamp>.zip` archive created in the parent directory.
-    *   *Tool Directory Rollback:* Removes all `<tool_id>_<version>` subdirectories created during the seal operation while strictly preserving pre-existing tool folders and user files. If `./tools` did not exist prior to sealing, the entire `./tools` directory is deleted.
+    *   *Partial Archive Cleanup:* Removes any partial or corrupted `<ProjectName>_Sealed_<Timestamp>.zip` or `.tar.gz` archive created in the parent directory.
+    *   *Tool Directory Rollback:* `ProjectSealer._remove_dir_recursive()` and `_rollback()` detect symlinks via `DirAccess.is_link()` before `current_is_dir()`, unlinking symlinks directly with `DirAccess.remove_absolute()` without descending outside `ogs_tools/`. Removes all `<tool_id>_<version>` subdirectories created during the seal operation while strictly preserving pre-existing tool folders, developer `tools/` files, and user files. If `./ogs_tools` did not exist prior to sealing, the entire `./ogs_tools` directory is deleted.
     *   *Configuration Reversion:* Restores `ogs_config.json` to its exact pre-seal text, or removes it if it did not exist before sealing.
     *   *Result Structure:* Returns a clear result dictionary: `{"success": false, "cancelled": true, "errors": ["Seal cancelled by user."]}`.
 
