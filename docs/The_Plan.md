@@ -705,6 +705,12 @@ Granular, actionable items for the Tools/Projects page redesign:
 - Expanded `tests/release_packaging_tests.gd` and synchronized `docs/RELEASE_PACKAGING.md`, `docs/TESTING.md`, `docs/MANUAL_TESTING.md`, `docs/The_Plan.md`, and `README.md`.
 - 38 test suites passing (2813 total tests) with zero failures.
 
+**Dual-OS AI Agent Rules, Skills, and Dev Guides (Issue #196, Dec 14, 2026):**
+- Updated `AGENTS.md` and `.github/copilot-instructions.md` for Dual-OS host detection (Ubuntu 26.04 LTS Bash and Windows 11 PowerShell), `godot` in `PATH`, native file tool usage on both OSes, Dual-OS MCP Visual QA cleanup, `OgsLogger` redacted keys (`system_path`, `absolute_path`, `local_path`), and explicit no-em-dash / no-en-dash writing rules.
+- Updated `.agents/rules/` (`git_workflow.md`, `godot_cli.md`, `issue_resolution_workflow.md`, `pr_review_workflow.md`) and `.agents/skills/` (`issue-orchestration/SKILL.md`, `mcp-visual-qa/SKILL.md`, `release-management/SKILL.md`, `code-review/SKILL.md`, `.github/skills/code-review/SKILL.md`) to use dynamic `<repo_root>` (`git rev-parse --show-toplevel`), Dual-OS Bash/PowerShell syntax without `-ErrorAction` flags on `git` or `gh`, `xvfb-run -a` Linux Visual QA fallback, `.git/worktrees/` Windows lock cleanup, and Dual-OS CI (`ci.yml`) verification for both Windows x64 and Linux x64 jobs.
+- Updated `docs/CREATING_ISSUES.md`, `docs/RESOLVING_ISSUES.md`, `docs/REVIEWING_AND_MERGING_PRS.md`, `docs/TESTING.md`, and `CONTRIBUTING.md` with Dual-OS command examples, `gh` `--json` token-scope guardrails, and Dual-OS library/test isolation path references.
+- 38 test suites passing (2813 total tests) with zero failures.
+
 **Next: Mid-Term Enhancements (Phase 3 - March-May 2026)**
 - Multi-select downloads and download queue management
 - Collapsible UI sections for scalability
