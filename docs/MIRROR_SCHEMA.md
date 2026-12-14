@@ -39,6 +39,7 @@ mirror_root/
 |------|------|----------|-------------|
 | `id` | String | Yes | Tool identifier (e.g., `"godot"`, `"blender"`, `"git"`, `"vscodium"`). |
 | `version` | String | Yes | Tool version (e.g., `"4.7.2"`, `"2.56.0.4"`, `"1.143.17232"`). |
+| `platform` | String | No | Target host platform identifier (e.g., `"win64"`, `"linux-x86_64"`, `"macos"`). Optional for backward compatibility with schema v1 single-OS mirrors (omitted entries match `"win64"` and act as a fallback when no explicit platform entry exists). |
 | `category` | String | No | Tool category for UI organization (e.g., `"Engine"`, `"2D"`, `"3D"`, `"Audio"`, `"Code"`). Launcher provides fallback mapping if omitted. |
 | `executable_path` | String | Yes | Relative path to the executable file inside the extracted tool archive (e.g., `"Godot_v4.7.2-stable_win64.exe"`, `"blender.exe"`, `"cmd/git.exe"`, `"VSCodium.exe"`). |
 | `archive_path` | String | Conditional | Relative path to the tool archive inside a local mirror. Required if `archive_url` is not provided. |
@@ -79,7 +80,7 @@ mirror_root/
 }
 ```
 
-### Remote Repository Example
+### Remote Repository Example (Dual-OS)
 
 ```json
 {
@@ -89,16 +90,29 @@ mirror_root/
     {
       "id": "godot",
       "version": "4.7.2",
+      "platform": "win64",
       "category": "Engine",
       "executable_path": "Godot_v4.7.2-stable_win64.exe",
-      "archive_url": "https://github.com/OpenGameStack-Launcher/ogs-frozen-stacks/releases/download/v1.0/godot-4.7.2-win64.zip",
+      "archive_url": "https://github.com/OpenGameStack-Launcher/ogs-frozen-stacks/releases/download/v2.0/godot-4.7.2-win64.zip",
       "info_url": "https://godotengine.org/releases/4.7.2/",
       "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
       "size_bytes": 123456789
     },
     {
+      "id": "godot",
+      "version": "4.7.2",
+      "platform": "linux-x86_64",
+      "category": "Engine",
+      "executable_path": "Godot_v4.7.2-stable_linux.x86_64",
+      "archive_url": "https://github.com/OpenGameStack-Launcher/ogs-frozen-stacks/releases/download/v2.0/godot-4.7.2-linux.tar.gz",
+      "info_url": "https://godotengine.org/releases/4.7.2/",
+      "sha256": "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+      "size_bytes": 119876543
+    },
+    {
       "id": "vscodium",
       "version": "1.143.17232",
+      "platform": "win64",
       "category": "Code",
       "executable_path": "VSCodium.exe",
       "archive_url": "https://github.com/OpenGameStack-Launcher/ogs-frozen-stacks/releases/download/v3.0/VSCodium-win32-x64-1.143.17232.zip",
@@ -116,12 +130,28 @@ mirror_root/
 2. `mirror_name` must be a non-empty string.
 3. `tools` must be a non-empty array of objects.
 4. Each tool entry must include `id`, `version`, `executable_path`, and one of `archive_path` or `archive_url`.
-5. `category` is optional. If provided, it must be a non-empty string.
-6. `executable_path` is required and must be a non-empty string indicating the relative executable path.
-7. `info_url` is optional. If provided, it must be a non-empty string.
-8. `archive_path` must be a relative path inside the mirror root (no absolute paths or `..`).
-9. `sha256` is required and must be 64 lowercase hex characters.
-10. If `size` or `size_bytes` is provided, it must be an integer greater than `0`.
+5. `platform` is optional. If provided, it must be a non-empty string (`tool_platform_invalid:<index>` is emitted otherwise).
+6. `category` is optional. If provided, it must be a non-empty string.
+7. `executable_path` is required and must be a non-empty string indicating the relative executable path.
+8. `info_url` is optional. If provided, it must be a non-empty string.
+9. `archive_path` must be a relative path inside the mirror root (no absolute paths or `..`).
+10. `sha256` is required and must be 64 lowercase hex characters.
+11. If `size` or `size_bytes` is provided, it must be an integer greater than `0`.
+
+## Platform Filtering & Supported Archive Formats
+
+- **Host OS Mapping (`MirrorRepository.get_current_platform_id()`):**
+  - `"Windows"` maps to `"win64"`
+  - `"Linux"` maps to `"linux-x86_64"`
+  - `"macOS"` maps to `"macos"`
+  - Unrecognized OS names map safely to lowercase (or `"unknown"` if empty).
+- **Catalog Filtering & Precedence:**
+  - `MirrorRepository.get_tools_for_platform()` filters the tool catalog to entries matching the active host platform so dual-OS catalogs do not display duplicate cards.
+  - `MirrorRepository.get_tool_entry(tool_id, version, target_platform)` prefers an explicit `"platform"` match over any legacy entry omitting `"platform"`.
+  - Legacy entries omitting `"platform"` continue to match `"win64"` (unless superseded by an explicit `"win64"` entry with the same `id` and `version`) and act as a fallback when no explicit entry exists.
+- **Supported Archive Formats:**
+  - Both local (`MirrorHydrator`) and remote (`RemoteMirrorHydrator`) hydration preserve archive suffixes when staging temporary downloads (via `BaseHydrator.extract_archive_suffix()`), stripping URL query strings and fragments.
+  - Supported suffixes: `.zip`, `.tar.gz`, `.tgz`, `.tar.xz`, and `.AppImage` (unknown suffixes default safely to `.zip`).
 
 ## Tool Categories
 
@@ -156,4 +186,4 @@ New tools without a category field will display as "Unknown" in the UI.
 
 ---
 
-Last updated: October 30, 2026
+Last updated: December 14, 2026
