@@ -31,6 +31,8 @@ func run() -> Dictionary:
 	_test_init_and_refresh_scans_installed_tools(results)
 	_test_cleanup_frees_http_requests(results)
 	_test_on_repository_fetched_updates_online_and_emits(results)
+	_test_on_repository_fetched_filters_by_host_platform(results)
+	_test_download_tool_respects_host_platform(results)
 	return results
 
 func _expect(condition: bool, message: String, results: Dictionary) -> void:
@@ -262,5 +264,138 @@ func _test_on_repository_fetched_updates_online_and_emits(results: Dictionary) -
 	controller._active_http_requests.append(dummy_http2)
 	controller._on_repository_fetched(HTTPRequest.RESULT_CANT_CONNECT, 0, PackedStringArray(), PackedByteArray(), dummy_http2)
 	_expect(controller.is_online() == false, "failed fetch should set _is_online to false", results)
+
+func _test_on_repository_fetched_filters_by_host_platform(results: Dictionary) -> void:
+	## Verifies dual-OS repository payloads filter _available_tools and get_categorized_tools to host platform without duplicates.
+	var tree: SceneTree = Engine.get_main_loop() as SceneTree
+	var controller: ToolsController = _make_controller()
+	controller.scene_tree = tree
+	var sha: String = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	var host_platform: String = MirrorRepositoryScript.get_current_platform_id()
+
+	var dual_os_payload: PackedByteArray = JSON.stringify({
+		"schema_version": 1,
+		"mirror_name": "OGS Dual-OS Catalog",
+		"tools": [
+			{
+				"id": "godot",
+				"version": "4.7.2",
+				"platform": "win64",
+				"category": "Engine",
+				"archive_url": "https://example.com/godot-4.7.2-win64.zip",
+				"executable_path": "Godot_v4.7.2-stable_win64.exe",
+				"sha256": sha
+			},
+			{
+				"id": "godot",
+				"version": "4.7.2",
+				"platform": "linux-x86_64",
+				"category": "Engine",
+				"archive_url": "https://example.com/godot-4.7.2-linux.tar.gz",
+				"executable_path": "Godot_v4.7.2-stable_linux.x86_64",
+				"sha256": sha
+			},
+			{
+				"id": "godot",
+				"version": "4.7.2",
+				"platform": "macos",
+				"category": "Engine",
+				"archive_url": "https://example.com/godot-4.7.2-macos.zip",
+				"executable_path": "Godot.app",
+				"sha256": sha
+			},
+			{
+				"id": "blender",
+				"version": "5.2",
+				"platform": "win64",
+				"category": "3D",
+				"archive_url": "https://example.com/blender-5.2-win64.zip",
+				"executable_path": "blender.exe",
+				"sha256": sha
+			},
+			{
+				"id": "blender",
+				"version": "5.2",
+				"platform": "linux-x86_64",
+				"category": "3D",
+				"archive_url": "https://example.com/blender-5.2-linux.tar.xz",
+				"executable_path": "blender",
+				"sha256": sha
+			},
+			{
+				"id": "blender",
+				"version": "5.2",
+				"platform": "macos",
+				"category": "3D",
+				"archive_url": "https://example.com/blender-5.2-macos.zip",
+				"executable_path": "Blender.app",
+				"sha256": sha
+			},
+			{
+				"id": "audacity",
+				"version": "3.7.8",
+				"platform": "other-unsupported-os",
+				"category": "Audio",
+				"archive_url": "https://example.com/audacity-other.tar.gz",
+				"executable_path": "audacity",
+				"sha256": sha
+			}
+		]
+	}).to_utf8_buffer()
+
+	var dummy_http: HTTPRequest = HTTPRequest.new()
+	tree.root.add_child(dummy_http)
+	controller._active_http_requests.append(dummy_http)
+	controller._on_repository_fetched(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), dual_os_payload, dummy_http)
+
+	_expect(controller._available_tools.size() == 2, "dual-OS payload should filter _available_tools to 2 host-platform entries", results)
+	for entry_var: Variant in controller._available_tools:
+		var entry: Dictionary = entry_var as Dictionary
+		_expect(String(entry.get("platform", "")) == host_platform, "filtered tool entry should match current host platform", results)
+
+	var categorized: Dictionary = controller.get_categorized_tools()
+	_expect(categorized["Engine"].size() == 1, "Engine category should have 1 godot card without duplicates", results)
+	_expect(categorized["3D"].size() == 1, "3D category should have 1 blender card without duplicates", results)
+	_expect(categorized["Audio"].is_empty(), "Audio category should exclude non-host platform tool", results)
+	if categorized["Engine"].size() == 1:
+		var expected_godot_suffix: String = "-win64.zip" if host_platform == "win64" else ("-linux.tar.gz" if host_platform == "linux-x86_64" else "-macos.zip")
+		_expect(String(categorized["Engine"][0].get("archive_url", "")).ends_with(expected_godot_suffix), "godot card archive_url should match active host platform", results)
+
+func _test_download_tool_respects_host_platform(results: Dictionary) -> void:
+	## Verifies download_tool resolves host-platform entries and ignores entries exclusive to other platforms.
+	var controller: ToolsController = _make_controller()
+	var sha: String = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	var host_platform: String = MirrorRepositoryScript.get_current_platform_id()
+	controller.repository = MirrorRepositoryScript.from_dict({
+		"schema_version": 1,
+		"mirror_name": "OGS Dual-OS",
+		"tools": [
+			{
+				"id": "godot",
+				"version": "4.7.2",
+				"platform": host_platform,
+				"archive_url": "https://example.com/godot-host.zip",
+				"executable_path": "godot",
+				"sha256": sha
+			},
+			{
+				"id": "audacity",
+				"version": "3.7.8",
+				"platform": "other-unsupported-os",
+				"archive_url": "https://example.com/audacity-other.tar.gz",
+				"executable_path": "audacity",
+				"sha256": sha
+			}
+		]
+	})
+
+	controller.download_tool("audacity", "3.7.8")
+	var dummy: DummyHydrator = controller.remote_hydrator as DummyHydrator
+	_expect(dummy.calls.is_empty(), "download_tool should ignore tool available only for another platform", results)
+	_expect(not controller.is_downloading("audacity", "3.7.8"), "non-host tool should not enter downloading state", results)
+
+	controller.download_tool("godot", "4.7.2")
+	_expect(dummy.calls.size() == 1, "download_tool should initiate hydration for host-platform entry", results)
+	_expect(controller.is_downloading("godot", "4.7.2"), "host-platform tool should enter downloading state", results)
 
 

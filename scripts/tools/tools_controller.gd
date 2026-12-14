@@ -171,14 +171,15 @@ func _on_repository_fetched(result: int, response_code: int, _headers: PackedStr
 		_finalize_refresh(false)
 		return
 	
-	# Store available tools
-	_available_tools = repository.tools
+	# Store available tools filtered to the current host platform
+	_available_tools = repository.get_tools_for_platform()
 	
 	# Scan installed tools from library
 	_scan_installed_tools()
 	
 	OgsLogger.info("tools_refresh_success", {
 		"component": "tools",
+		"platform": MirrorRepository.get_current_platform_id(),
 		"available_count": _available_tools.size(),
 		"installed_count": _get_installed_count()
 	})
@@ -329,12 +330,13 @@ func download_tool(tool_id: String, version: String) -> void:
 		})
 		return
 	
-	var tool = repository.get_tool_entry(tool_id, version)
+	var tool: Dictionary = repository.get_tool_entry(tool_id, version)
 	if tool.is_empty():
 		OgsLogger.error("tool_download_not_found", {
 			"component": "tools",
 			"tool_id": tool_id,
-			"version": version
+			"version": version,
+			"platform": MirrorRepository.get_current_platform_id()
 		})
 		return
 	

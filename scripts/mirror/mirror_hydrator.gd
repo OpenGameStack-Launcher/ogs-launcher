@@ -121,13 +121,14 @@ func _hydrate_internal(tools_to_install: Array) -> Dictionary:
 			_emit_tool_install_complete(tool_id, version, true, "")
 			continue
 
-		var repo_entry = repository.get_tool_entry(tool_id, version)
+		var repo_entry: Dictionary = repository.get_tool_entry(tool_id, version)
 		if repo_entry.is_empty():
-			var missing_msg = "Tool not found in repository"
+			var missing_msg: String = "Tool not found in repository"
 			OgsLogger.error("mirror_tool_missing", {
 				"component": "mirror",
 				"tool_id": tool_id,
-				"version": version
+				"version": version,
+				"platform": MirrorRepository.get_current_platform_id()
 			})
 			result["failed_count"] += 1
 			result["failed_tools"].append(tool_entry)
@@ -182,25 +183,25 @@ func _hydrate_internal(tools_to_install: Array) -> Dictionary:
 				_emit_tool_install_complete(tool_id, version, false, mismatch)
 				continue
 
-		var temp_dir = OS.get_cache_dir()
-		if temp_dir.is_empty():
-			temp_dir = OS.get_user_data_dir()
-		var temp_archive = ""
+		var temp_dir: String = _get_staging_temp_dir()
+		var temp_archive: String = ""
 		if not temp_dir.is_empty():
-			var safe_name = "%s_%s.zip" % [tool_id, version]
-			var temp_path = temp_dir.path_join("ogs_mirror_" + safe_name)
-			if FileAccess.file_exists(temp_path):
-				DirAccess.remove_absolute(temp_path)
-			temp_archive = _copy_archive_to_temp(full_archive_path, temp_path)
+			var temp_path: String = _build_staged_archive_path(temp_dir, "ogs_mirror_", tool_id, version, archive_path)
+			if not temp_path.is_empty():
+				if FileAccess.file_exists(temp_path):
+					DirAccess.remove_absolute(temp_path)
+				temp_archive = _copy_archive_to_temp(full_archive_path, temp_path)
 
 		if temp_archive.is_empty():
-			var copy_error = "Failed to stage archive in temp directory"
+			var copy_error: String = "Failed to stage archive in temp directory"
 			result["failed_count"] += 1
 			result["failed_tools"].append(tool_entry)
 			_emit_tool_install_complete(tool_id, version, false, copy_error)
 			continue
 
-		var extract_result = extractor.extract_to_library(temp_archive, tool_id, version)
+		var extract_result: Dictionary = extractor.extract_to_library(temp_archive, tool_id, version)
+		if FileAccess.file_exists(temp_archive):
+			DirAccess.remove_absolute(temp_archive)
 		if not extract_result["success"]:
 			result["failed_count"] += 1
 			result["failed_tools"].append(tool_entry)
@@ -208,11 +209,14 @@ func _hydrate_internal(tools_to_install: Array) -> Dictionary:
 			continue
 
 		if not library.tool_exists(tool_id, version):
-			var validation_error = "Tool not found in library after extraction"
+			var validation_error: String = "Tool not found in library after extraction"
 			result["failed_count"] += 1
 			result["failed_tools"].append(tool_entry)
 			_emit_tool_install_complete(tool_id, version, false, validation_error)
 			continue
+
+		# Write local metadata into the installed tool directory so it is entirely portable
+		_write_tool_metadata(library, tool_id, version, repo_entry)
 
 		result["installed_count"] += 1
 		_emit_tool_install_complete(tool_id, version, true, "")
