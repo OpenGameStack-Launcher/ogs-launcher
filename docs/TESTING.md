@@ -12,7 +12,7 @@ Execute the full test suite in headless mode:
 
 **PowerShell (Windows) - Recommended:**
 ```powershell
-$start = Get-Date; & "C:\Program Files\Godot\Godot_v4.7.2-stable_win64\Godot_v4.7.2-stable_win64.exe" --headless --script res://tests/test_runner.gd 2>&1 | Select-Object -Last 10; $elapsed = ((Get-Date) - $start).TotalSeconds; Write-Host "Exit code: $LASTEXITCODE (execution time: $elapsed seconds)"
+$start = Get-Date; godot --headless --script res://tests/test_runner.gd 2>&1 | Select-Object -Last 10; $elapsed = ((Get-Date) - $start).TotalSeconds; Write-Host "Exit code: $LASTEXITCODE (execution time: $elapsed seconds)"
 ```
 
 This command:
@@ -50,12 +50,12 @@ The test runner automatically exits when complete (~3.4-4.6 seconds) without req
 2. **PathResolver.get_library_root()** checks for this environment variable first:
    - If `OGS_LIBRARY_ROOT` is set → all tests use that path
    - If not set → falls back to normal production paths
-3. All tests operate within this isolated directory (typically `LOCALAPPDATA/OGS_TEST/Library` on Windows)
+3. All tests operate within this isolated directory (typically `%LOCALAPPDATA%\OGS_TEST\Library` on Windows, or `~/.local/share/godot/app_userdata/.../OGS_TEST/Library` / `$XDG_DATA_HOME/...` on Linux via `OS.get_user_data_dir()`)
 4. After all tests complete, **test_runner.gd automatically cleans up** the entire test library directory
 
 ### Production Safety
 
-✅ **Your production `LOCALAPPDATA/OGS/Library` is never touched by tests**
+✅ **Your production library (`%LOCALAPPDATA%/OGS/Library` on Windows, `~/.config/ogs-launcher/library` on Linux) is never touched by tests**
 ✅ **Can safely run tests while the real OGS Launcher is running**
 ✅ **No resource conflicts or data loss risk**
 ✅ **Each test run starts with a clean slate and leaves no residue**
@@ -67,7 +67,7 @@ For advanced scenarios, you can override the test library path with your own:
 **PowerShell:**
 ```powershell
 $env:OGS_LIBRARY_ROOT = "C:\MyTestLibrary"
-& "C:\Program Files\Godot\Godot_v4.7.2-stable_win64\Godot_v4.7.2-stable_win64.exe" --headless --script res://tests/test_runner.gd
+godot --headless --script res://tests/test_runner.gd
 ```
 
 **Bash:**
