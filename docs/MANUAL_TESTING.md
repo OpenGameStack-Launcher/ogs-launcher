@@ -1734,9 +1734,59 @@ dir "$env:LOCALAPPDATA\OGS\"
 
 ---
 
+### Editor Test 28: Dual-OS Linux Launch Semantics, Config Root Alignment & Case-Sensitive Containment (Ubuntu 26.04 LTS)
+
+**Objective:** Verify that on Ubuntu 26.04 LTS (and Linux desktops), OGS Launcher aligns its configuration and Central Library under `~/.config/ogs-launcher`, launches VSCodium with `--no-sandbox` and `bin/git` settings wiring, launches unpacked AppImage tools via `AppRun`, opens Portable Git in an interactive terminal emulator, restores missing `+x` permissions before launch, and enforces case-sensitive path containment in Project Explorer.
+
+**Prerequisites:**
+- Ubuntu 26.04 LTS (or compatible Linux desktop) running OGS Launcher in editor or standalone mode.
+- A project with `git`, `vscodium`, and at least one AppImage-based tool (e.g. `krita`, `gimp`, or `audacity`) in `ogs_stack.json`, with those tools installed in `~/.config/ogs-launcher/library/` (or local `ogs_tools/`).
+- At least one supported Linux terminal emulator installed (`x-terminal-emulator`, `gnome-terminal`, `kgx`, `konsole`, `xfce4-terminal`, or `xterm`).
+
+**Steps:**
+1. **Config & Library Root Alignment (`~/.config/ogs-launcher`):**
+   - Remove `~/.config/ogs-launcher` (after backing up any important data) and launch OGS Launcher.
+   - Complete or skip the onboarding wizard.
+   - Verify `ogs_wizard_complete.txt`, `ogs_launcher_settings.json`, `logs/`, and `library/` reside under `~/.config/ogs-launcher/` (not Godot's `user_data_dir/OGS` and not capitalized `Library/`).
+   - Navigate to **Tools -> Installed** and confirm the `LibraryFooter` displays `~/.config/ogs-launcher/library`.
+2. **VSCodium Launch & Portable Git Wiring (`--no-sandbox` + `bin/git`):**
+   - Open a project that includes both `git` and `vscodium` in `ogs_stack.json`.
+   - Select **VSCodium** in the Toolchain list and click **Launch**.
+   - Verify VSCodium opens cleanly on Ubuntu 26.04 LTS without AppArmor user-namespace sandbox crashes (`--no-sandbox` passed in launch arguments).
+   - Inspect `<project_dir>/.vscode/settings.json` and confirm `"git.enabled": true` and `"git.path"` points to `<git_tool_dir>/bin/git` (from local `ogs_tools/` if present, otherwise `~/.config/ogs-launcher/library/git/<version>/bin/git`), never `git-bash.exe`.
+3. **Unpacked AppImage Tool Discovery (`AppRun`) & Pre-Launch Execute Guard:**
+   - Ensure an unpacked AppImage tool (Krita, GIMP, or Audacity) exists in the Central Library without `ogs_metadata.json` (or test with `AppRun` present).
+   - Optional permission guard test: run `chmod -x ~/.config/ogs-launcher/library/krita/<version>/AppRun` to strip execute bits.
+   - Launch the tool from Project Details.
+   - Verify `ToolLauncher` discovers `AppRun` (or `bin/gimp` / `gimp`), restores owner-execute permission (`+x`), logs `tool_execute_permission_repaired`, and launches the application cleanly.
+4. **Interactive Portable Git Terminal Launch:**
+   - Select **Git** in the Toolchain list and click **Launch**.
+   - Verify a system terminal emulator opens (checked in order: `x-terminal-emulator`, `gnome-terminal`, `kgx`, `konsole`, `xfce4-terminal`, `xterm`) at `<project_dir>`.
+   - In the opened terminal, run `pwd` and `which git` (or `git --version`) and confirm the working directory is `<project_dir>` and `PATH` begins with the portable Git `bin/` directory.
+5. **Case-Sensitive Project Explorer Containment:**
+   - Open the **Explorer** sub-tab in Project Details, right-click a valid project file or folder, and select **"Open in File Explorer"**.
+   - Confirm the file manager opens the containing directory cleanly.
+   - Confirm that case-mismatched paths outside the exact-case project root are rejected on Linux (verified via `tests/project_explorer_tests.gd`).
+
+**Expected Results:**
+- [x] Config files and Central Library align under `~/.config/ogs-launcher` (`library/` lowercase).
+- [x] VSCodium launches cleanly on Ubuntu 26.04 LTS with `--no-sandbox` and writes `bin/git` to `.vscode/settings.json`.
+- [x] Unpacked AppImages (`krita`, `gimp`, `audacity`) resolve `AppRun` and launch even if `+x` bits were stripped prior to launch.
+- [x] Launching Portable Git opens an interactive terminal emulator rooted at `<project_dir>` with portable Git `bin/` prepended to `PATH`.
+- [x] Project Explorer "Open in File Explorer" enforces case-sensitive containment on Linux.
+
+**Pass Criteria:**
+- All Linux-specific launch, path, and permission workflows succeed without AppArmor crashes, missing terminal hangs, or broken `git.path` references.
+
+**If test fails:**
+- Check `~/.config/ogs-launcher/logs/ogs_launcher.log` for `tool_launch_failed`, `tool_execute_permission_repair_failed`, or `linux_terminal_not_found`.
+- Verify `main.gd` (`_resolve_ogs_root_path`, `_resolve_library_root_path`), `scripts/launcher/tool_launcher.gd`, and `scripts/projects/project_explorer.gd`.
+
+---
+
 ## Summary: Editor Testing Checklist
 
-After completing Editor Tests 1-27, fill in this table:
+After completing Editor Tests 1-28, fill in this table:
 
 | Test | Status | Notes | Blockers |
 |------|--------|-------|----------|
@@ -1770,6 +1820,7 @@ After completing Editor Tests 1-27, fill in this table:
 | 25: Settings Cards & Inputs | ✅/⚠️/❌ | | |
 | 26: Compact Dialogs & Input Validation | ✅/⚠️/❌ | | |
 | 27: Tools Page Library Footer & Path | ✅/⚠️/❌ | | |
+| 28: Dual-OS Linux Launch & Config Root | ✅/⚠️/❌ | | |
 
 ---
 
@@ -2247,4 +2298,4 @@ After completing all editor tests, move to installed-build testing with same rep
 
 ---
 
-Last updated: **November 1, 2026** (Added active seal cancellation and rollback verification scenarios)
+Last updated: **December 14, 2026** (Added Dual-OS Linux launch semantics, config root alignment, and Ubuntu 26.04 LTS verification steps)

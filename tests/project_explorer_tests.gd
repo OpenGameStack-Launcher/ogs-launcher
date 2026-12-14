@@ -33,6 +33,7 @@ func run() -> Dictionary:
 	_test_double_click_file_activated_signal(results)
 	_test_load_project_reads_ogs_stack_json_when_tools_omitted(results)
 	_test_ogs_tools_directory_excluded_and_developer_tools_displayed(results)
+	_test_context_menu_case_sensitive_containment(results)
 	return results
 
 func _expect(condition: bool, message: String, results: Dictionary) -> void:
@@ -810,4 +811,68 @@ func _test_ogs_tools_directory_excluded_and_developer_tools_displayed(results: D
 
 	tree.free()
 	_cleanup_dir_recursive(proj)
+
+func _test_context_menu_case_sensitive_containment(results: Dictionary) -> void:
+	## Verifies _on_context_menu_id_pressed uses case-sensitive PathUtils containment on non-Windows
+	## while preserving empty root, relative path, and URI scheme guards.
+	var base_dir: String = _create_test_dir("case_open")
+	var proj: String = base_dir.path_join("MyGame")
+	var assets_dir: String = proj.path_join("Assets")
+	var sample_file: String = assets_dir.path_join("Hero.xcf")
+	_create_file(sample_file, "xcf")
+
+	var opened_paths: Array[String] = []
+	var tree: Tree = Tree.new()
+	var explorer = ProjectExplorerScript.new(tree)
+	explorer.shell_open_handler = func(opened_path: String) -> void:
+		opened_paths.append(opened_path)
+	explorer.load_project(proj)
+
+	# 1. Linux: valid child file resolves to its containing directory under current_project_dir
+	explorer.os_name_provider = func() -> String: return "Linux"
+	explorer.context_target_path = sample_file
+	explorer._on_context_menu_id_pressed(0)
+	_expect(opened_paths.size() == 1 and opened_paths[0] == assets_dir, "Linux valid file should open parent folder under project root", results)
+
+	# 2. Linux: mismatched-case escape must be rejected
+	opened_paths.clear()
+	explorer.context_target_path = base_dir.path_join("mygame/Assets")
+	explorer._on_context_menu_id_pressed(0)
+	_expect(opened_paths.is_empty(), "Linux mismatched-case path outside project root must be rejected", results)
+
+	# 3. Linux: traversal into mismatched-case sibling must be rejected
+	explorer.context_target_path = proj.path_join("../mygame/Assets/Hero.xcf")
+	explorer._on_context_menu_id_pressed(0)
+	_expect(opened_paths.is_empty(), "Linux traversal to mismatched-case path must be rejected", results)
+
+	# 4. Guards: URI scheme, relative path, and empty project root must be rejected
+	explorer.context_target_path = "https://example.com/file"
+	explorer._on_context_menu_id_pressed(0)
+	_expect(opened_paths.is_empty(), "URI target with :// must be rejected", results)
+
+	explorer.context_target_path = "Assets/Hero.xcf"
+	explorer._on_context_menu_id_pressed(0)
+	_expect(opened_paths.is_empty(), "Relative path target must be rejected", results)
+
+	var saved_root: String = explorer.current_project_dir
+	explorer.current_project_dir = ""
+	explorer.context_target_path = sample_file
+	explorer._on_context_menu_id_pressed(0)
+	_expect(opened_paths.is_empty(), "Empty current_project_dir must reject open", results)
+	explorer.current_project_dir = saved_root
+
+	# 5. Windows: case-insensitive containment still allows matching root with different casing,
+	# while rejecting sibling directories outside root.
+	explorer.os_name_provider = func() -> String: return "Windows"
+	explorer.context_target_path = base_dir.path_join("mygame/Assets")
+	explorer._on_context_menu_id_pressed(0)
+	_expect(opened_paths.size() == 1, "Windows should allow case-insensitive match inside project root", results)
+
+	opened_paths.clear()
+	explorer.context_target_path = base_dir.path_join("MyGameOther/Assets")
+	explorer._on_context_menu_id_pressed(0)
+	_expect(opened_paths.is_empty(), "Windows should still reject sibling directory outside project root", results)
+
+	tree.free()
+	_cleanup_dir_recursive(base_dir)
 

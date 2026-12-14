@@ -136,3 +136,7 @@ func _test_is_path_under_root(results: Dictionary) -> void:
 	_expect(PathUtils.is_path_under_root("C:/app/other/game", "C:/app/projects") == false, "Disjoint path under root should return false", results)
 	_expect(PathUtils.is_path_under_root("", "C:/app/projects") == false, "Empty path should return false", results)
 	_expect(PathUtils.is_path_under_root("C:/app/projects", "") == false, "Empty root should return false", results)
+	_expect(PathUtils.is_path_under_root("/home/dev/MyGame/assets/hero.png", "/home/dev/MyGame", "Linux") == true, "Exact case path under root should pass on Linux", results)
+	_expect(PathUtils.is_path_under_root("/home/dev/mygame/assets/hero.png", "/home/dev/MyGame", "Linux") == false, "Mismatched case path should be rejected on Linux", results)
+	_expect(PathUtils.is_path_under_root("/home/dev/MyGame/sub/../../mygame/secret", "/home/dev/MyGame", "Linux") == false, "Traversal to mismatched case sibling should be rejected on Linux", results)
+	_expect(PathUtils.is_path_under_root("C:/App/Projects/Game", "C:/app/projects", "Windows") == true, "Mismatched case path under root should pass on Windows", results)

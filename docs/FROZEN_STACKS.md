@@ -34,17 +34,20 @@ The catalog lists every tool **version** available for download; a project's
 
 ## Code Tool Integration and Portable Wiring
 
-In Frozen Stacks v3.0, code editing and version control tools operate with specialized portable semantics:
-- **Project-Rooted Git Bash:** Launching Git automatically specifies `--cd=<project_dir>` so the terminal opens directly at the project root directory.
-- **Workspace-Rooted VSCodium:** Launching VSCodium passes the project directory as the workspace folder, with optional target file support.
-- **Automatic Portable Git Detection in VSCodium:** When a project includes both VSCodium and Git in `ogs_stack.json`, launching VSCodium checks for the presence of portable Git in the Central Library. If found, the launcher automatically injects or updates `git.path` (`<git_tool_dir>/cmd/git.exe`) and `git.enabled: true` in `<project_dir>/.vscode/settings.json`, preserving existing user settings.
+In Frozen Stacks v3.0, code editing and version control tools operate with specialized portable semantics across Windows and Linux:
+- **Project-Rooted Portable Git Launch:**
+  - **Windows:** Launching Git runs `git-bash.exe` with `--cd=<project_dir>` so the terminal opens directly at the project root directory.
+  - **Linux:** Launching `dugite-native` Portable Git (`bin/git`) detects an installed system terminal emulator in preference order (`x-terminal-emulator`, `gnome-terminal`, `kgx`, `konsole`, `xfce4-terminal`, `xterm`) and spawns an interactive shell rooted at `<project_dir>` with the portable Git `bin/` directory prepended to `PATH`. If no supported terminal emulator is installed, `ToolLauncher.launch()` returns a descriptive `LaunchError.TOOL_NOT_FOUND` failure without spawning a missing binary.
+- **Workspace-Rooted VSCodium:** Launching VSCodium passes the project directory as the workspace folder, with optional target file support. On Linux (including Ubuntu 26.04 LTS), `ToolLauncher` automatically prepends `--no-sandbox` to avoid Electron AppArmor unprivileged user-namespace crashes on portable installations.
+- **Automatic Portable Git Detection in VSCodium:** When a project includes both VSCodium and Git in `ogs_stack.json`, launching VSCodium checks project-local `ogs_tools/` first (selecting the CLI binary `bin/git` on Linux or `cmd/git.exe` on Windows, never `git-bash.exe`), then falls back to `LibraryManager.resolve_git_executable()`. If found, the launcher automatically injects or updates `git.path` (`<git_tool_dir>/bin/git` on Linux, `<git_tool_dir>/cmd/git.exe` on Windows) and `git.enabled: true` in `<project_dir>/.vscode/settings.json`, preserving existing user settings.
 - **Air-Gap Telemetry Suppression:** When offline enforcement is active, launching VSCodium automatically appends `--disable-telemetry` to suppress outbound telemetry.
 - **Scaffolding Semantics:** Code category tools operate directly on project code and root directories, skipping the creation of empty `assets/Code/` folders during tool addition.
 
 ## How It Works
 
-1. **Discovery & Host-OS Filtering:** The Launcher fetches `repository.json` from the remote URL on startup (with offline fallback) and filters entries via `MirrorRepository.get_tools_for_platform()` (`win64` on Windows, `linux-x86_64` on Linux, `macos` on macOS). Users only see tool cards matching their active host OS without duplicate entries across Dual-OS manifests.
-2. **Hydration:** When a user downloads a tool (or hydrates from a local air-gapped mirror), the Launcher:
+1. **Configuration & Library Root Alignment:** OGS Launcher stores configuration flags (`ogs_wizard_complete.txt`, `ogs_launcher_settings.json`, logs) and the Central Library under `%LOCALAPPDATA%/OGS` (`%LOCALAPPDATA%/OGS/Library`) on Windows, and under `$HOME/.config/ogs-launcher` (`$HOME/.config/ogs-launcher/library`) on Linux/Unix (falling back to Godot's `user_data_dir/OGS` when `HOME` is unset), matching `PathResolver` and `MirrorPathResolver`.
+2. **Discovery & Host-OS Filtering:** The Launcher fetches `repository.json` from the remote URL on startup (with offline fallback) and filters entries via `MirrorRepository.get_tools_for_platform()` (`win64` on Windows, `linux-x86_64` on Linux, `macos` on macOS). Users only see tool cards matching their active host OS without duplicate entries across Dual-OS manifests.
+3. **Hydration:** When a user downloads a tool (or hydrates from a local air-gapped mirror), the Launcher:
    - Resolves the matching host-platform entry via `MirrorRepository.get_tool_entry()` (preferring explicit `platform` matches while preserving schema v1 legacy fallback)
    - Stages the archive preserving its real suffix (`.zip`, `.tar.gz`, `.tgz`, `.tar.xz`, or `.AppImage`)
    - Verifies the SHA-256 hash matches the manifest entry
@@ -53,7 +56,8 @@ In Frozen Stacks v3.0, code editing and version control tools operate with speci
      - `.tar.gz`, `.tgz`, and `.tar.xz` tarballs on Linux via `/bin/tar` after pre-extraction entry security inspection, using `--no-same-owner` and automatic `--strip-components` stripping for single-root wrapper directories
      - `.AppImage` bundles on Linux via install-time `--appimage-extract` inside an isolated staging directory under `target_dir`, flattening `squashfs-root/` so `AppRun` resides directly at `[LIBRARY_ROOT]/[tool_id]/[version]/AppRun` (`0755`) without requiring runtime `libfuse2` on Ubuntu 26.04 LTS
    - Writes `ogs_metadata.json` (`{"executable_path": ...}`) into the extracted tool directory across both local mirror (`MirrorHydrator`) and remote repository (`RemoteMirrorHydrator`) hydration for portable executable resolution
-3. **Project Usage:** Projects reference these tools via their `ogs_stack.json` manifests, creating a "frozen stack" for that specific project.
+4. **Executable Discovery & Pre-Launch Guards:** When launching a tool from `ogs_tools/` or the Central Library, `ToolLauncher` validates `ogs_metadata.json` `executable_path` values with `PathUtils.is_path_under_root()` (case-sensitive on Linux/Unix, case-insensitive on Windows), falls back to heuristic discovery (`AppRun` for unpacked Linux AppImages such as Krita, GIMP, and Audacity, plus `bin/gimp` and `gimp`), and runs `ensure_unix_execute_permission()` before process spawn to restore owner-execute bits on Linux/Unix if missing.
+5. **Project Usage:** Projects reference these tools via their `ogs_stack.json` manifests, creating a "frozen stack" for that specific project.
 
 ## Maintenance Notes
 

@@ -4,10 +4,12 @@ extends RefCounted
 class_name PathUtils
 
 ## Ensures the resolved path stays inside the given root directory.
-static func is_path_under_root(full_path: String, root_dir: String) -> bool:
+## Uses case-insensitive comparison on Windows and case-sensitive comparison on Unix/Linux.
+static func is_path_under_root(full_path: String, root_dir: String, os_name_override: String = "") -> bool:
 	var normalized_root: String = root_dir.simplify_path().replace("\\", "/")
 	var normalized_path: String = full_path.simplify_path().replace("\\", "/")
-	if OS.has_feature("windows"):
+	var is_windows: bool = OS.has_feature("windows") if os_name_override.is_empty() else (os_name_override == "Windows")
+	if is_windows:
 		normalized_root = normalized_root.to_lower()
 		normalized_path = normalized_path.to_lower()
 	if normalized_root.is_empty():

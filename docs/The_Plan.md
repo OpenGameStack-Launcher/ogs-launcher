@@ -326,10 +326,16 @@ Granular, actionable items for the Tools/Projects page redesign:
     *   [x] Added comprehensive unit tests across `tests/mirror_repository_tests.gd`, `tests/tools_controller_tests.gd`, `tests/remote_mirror_hydrator_tests.gd`, and `tests/mirror_hydrator_tests.gd` (38 test suites passing, 2553 total tests with zero failures)
 *   [x] Native Linux Archive Extraction and Unix Permissions in ToolExtractor (Issue #192) - 100% Complete ✅
     *   [x] Multi-format archive validation and dispatch in `ToolExtractor` (`.zip` on all platforms; `.tar.gz`, `.tgz`, `.tar.xz`, and `.AppImage` on Linux) with mockable `os_name_provider`, `custom_command_runner`, and `custom_permission_setter` seams
-    *   [x] Pre-extraction `/bin/tar -tvf` listing inspection (`parse_tar_listing_line()`, `inspect_and_validate_tar_listing()`) rejecting absolute paths, drive colons, `..` traversal segments, disallowed special entry types, and escaping symlinks/hardlinks via `PathUtils.is_path_under_root()`, plus single-root `--strip-components` detection and `--no-same-owner` extraction
+    *   [x] Pre-extraction `/bin/tar -tvf` listing inspection (`parse_tar_listing_line()`, `inspect_and_validate_tar_listing()`) rejecting unsafe paths, disallowed entry types (`b`, `c`, `p`, `s`), and escaping symlinks/hardlinks via `PathUtils.is_path_under_root()`, plus single-root `--strip-components` detection and `--no-same-owner` extraction
     *   [x] Install-time `.AppImage` unpacking via `--appimage-extract` inside isolated `.ogs_appimage_staging_*` directories under `target_dir`, flattening `squashfs-root/` so `AppRun` resides at `[LIBRARY_ROOT]/[tool_id]/[version]/AppRun` (`0755`) without runtime `libfuse2` on Ubuntu 26.04 LTS
     *   [x] Automatic `0755` Unix executable permission restoration (`is_linux_executable_candidate()`) for Linux `.zip` extractions across `target_dir` and `target_dir/bin/`
     *   [x] Added comprehensive unit tests in `tests/tool_extractor_tests.gd` (38 test suites passing, 2676 total tests with zero failures)
+*   [x] Dual-OS Linux Path Case-Sensitivity, Config Root Alignment, and Tool Launch Semantics (Issue #193) - 100% Complete ✅
+    *   [x] Case-sensitive path containment in `ProjectExplorer._on_context_menu_id_pressed()` via `PathUtils.is_path_under_root()` (with `os_name_override` test seam) and containment enforcement for Central Library `ogs_metadata.json` `executable_path` entries
+    *   [x] Non-Windows config and Central Library root alignment in `main.gd` (`_resolve_ogs_root_path()` -> `$HOME/.config/ogs-launcher`, `_resolve_library_root_path()` -> `PathResolver.get_library_root()` with lowercase `library` fallback on Unix)
+    *   [x] Cross-platform VSCodium Git wiring (`_configure_vscodium_git()`, `_resolve_local_git_cli()`, `LibraryManager.resolve_git_executable()`) resolving `bin/git` on Linux and `cmd/git.exe` on Windows across local `ogs_tools/` and Central Library while avoiding `git-bash.exe`
+    *   [x] Linux VSCodium `--no-sandbox` launch flag (Ubuntu 26.04 LTS AppArmor compatibility), unpacked AppImage `AppRun` discovery (`krita`, `gimp`, `audacity`, and generic tools) plus explicit `gimp` discovery, interactive Linux Git terminal launch (`x-terminal-emulator`, `gnome-terminal`, `kgx`, `konsole`, `xfce4-terminal`, `xterm`), and pre-launch `ensure_unix_execute_permission()` guard
+    *   [x] Added cross-platform unit tests across `tests/tool_launcher_tests.gd`, `tests/project_explorer_tests.gd`, `tests/main_scene_tests.gd`, `tests/library_manager_tests.gd`, and `tests/path_utils_tests.gd` (38 test suites passing, 2747 total tests with zero failures)
 
 **Progress Dialog Modularity:**
 *   [x] Refactor progress dialog to support:
@@ -671,6 +677,14 @@ Granular, actionable items for the Tools/Projects page redesign:
 - Added automatic Linux `.zip` executable permission restoration (`0755` via `is_linux_executable_candidate()`) across `target_dir` and `target_dir/bin/` without impacting Windows extraction.
 - Synchronized `docs/SECURITY_CONSIDERATIONS.md`, `docs/FROZEN_STACKS.md`, `docs/TESTING.md`, and `docs/The_Plan.md`.
 - 38 test suites passing (2676 total tests) with zero failures.
+
+**Dual-OS Linux Path Case-Sensitivity, Config Root, and Tool Launch Semantics (Issue #193, Dec 14, 2026):**
+- Replaced unconditional `.to_lower()` containment checking in `ProjectExplorer._on_context_menu_id_pressed()` with `PathUtils.is_path_under_root()` (case-sensitive on Linux/Unix, case-insensitive on Windows) and added traversal validation for Central Library `ogs_metadata.json` `executable_path` entries.
+- Aligned `main.gd` `_resolve_ogs_root_path()` with `$HOME/.config/ogs-launcher` on non-Windows and `_resolve_library_root_path()` with `PathResolver.get_library_root()` (`library` on Linux/Unix, `Library` on Windows).
+- Updated `_configure_vscodium_git()` and added `_resolve_local_git_cli()` to wire `bin/git` on Linux (`dugite-native`) and `cmd/git.exe` on Windows across local `ogs_tools/` and Central Library while never selecting `git-bash.exe`.
+- Added Linux `--no-sandbox` launch arguments for VSCodium on Ubuntu 26.04 LTS, `AppRun` discovery for unpacked AppImages plus explicit `gimp` discovery, interactive terminal emulator launch for Portable Git (`find_linux_terminal()`, `build_linux_git_terminal_command()`), and pre-launch `ensure_unix_execute_permission()` repair with `OgsLogger` reporting.
+- Synchronized `docs/FROZEN_STACKS.md`, `docs/TESTING.md`, `docs/MANUAL_TESTING.md`, and `docs/The_Plan.md`.
+- 38 test suites passing (2747 total tests) with zero failures.
 
 **Next: Mid-Term Enhancements (Phase 3 - March-May 2026)**
 - Multi-select downloads and download queue management

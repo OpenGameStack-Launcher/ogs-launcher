@@ -23,6 +23,7 @@ func run() -> Dictionary:
 		{"name": "test_get_tool_metadata_returns_dict", "func": test_get_tool_metadata_returns_dict},
 		{"name": "test_get_library_summary_returns_dict", "func": test_get_library_summary_returns_dict},
 		{"name": "test_calculate_dir_size_returns_correct_value", "func": test_calculate_dir_size_returns_correct_value},
+		{"name": "test_resolve_git_executable_cross_platform", "func": test_resolve_git_executable_cross_platform},
 	]
 	
 	for test in tests:
@@ -193,4 +194,38 @@ func test_calculate_dir_size_returns_correct_value() -> Dictionary:
 	if size != 16:
 		return {"passed": false, "error": "Size should be 16 bytes, got " + str(size)}
 		
+	return {"passed": true}
+
+func test_resolve_git_executable_cross_platform() -> Dictionary:
+	var tmp_root: String = ProjectSettings.globalize_path("user://test_lib_git_%d" % Time.get_ticks_usec())
+	var git_255_cmd: String = tmp_root.path_join("git/2.55.0/cmd/git.exe")
+	var git_256_bin: String = tmp_root.path_join("git/2.56.0/bin/git")
+	DirAccess.make_dir_recursive_absolute(git_255_cmd.get_base_dir())
+	DirAccess.make_dir_recursive_absolute(git_256_bin.get_base_dir())
+	var f1: FileAccess = FileAccess.open(git_255_cmd, FileAccess.WRITE)
+	if f1 != null:
+		f1.store_string("win git")
+		f1.close()
+	var f2: FileAccess = FileAccess.open(git_256_bin, FileAccess.WRITE)
+	if f2 != null:
+		f2.store_string("linux git")
+		f2.close()
+
+	var prev_root: String = OS.get_environment("OGS_LIBRARY_ROOT")
+	OS.set_environment("OGS_LIBRARY_ROOT", tmp_root)
+	var library: LibraryManager = LibraryManager.new()
+	var resolved_linux: String = library.resolve_git_executable("", "Linux")
+	var resolved_win: String = library.resolve_git_executable("", "Windows")
+	var resolved_pinned: String = library.resolve_git_executable("2.56.0", "Linux")
+	OS.set_environment("OGS_LIBRARY_ROOT", prev_root)
+
+	library._remove_directory_contents(tmp_root)
+	DirAccess.remove_absolute(tmp_root)
+
+	if resolved_linux != git_256_bin:
+		return {"passed": false, "error": "Expected Linux bin/git, got: %s" % resolved_linux}
+	if resolved_win != git_255_cmd:
+		return {"passed": false, "error": "Expected Windows cmd/git.exe, got: %s" % resolved_win}
+	if resolved_pinned != git_256_bin:
+		return {"passed": false, "error": "Expected pinned Linux bin/git, got: %s" % resolved_pinned}
 	return {"passed": true}

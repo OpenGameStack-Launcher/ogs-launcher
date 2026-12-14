@@ -11,6 +11,7 @@ const OnboardingWizardScript = preload("res://scripts/onboarding/onboarding_wiza
 const ToolsPageControllerScript = preload("res://scripts/tools/tools_page_controller.gd")
 const SettingsControllerScript = preload("res://scripts/launcher/settings_controller.gd")
 const DownloadDialogControllerScript = preload("res://scripts/tools/download_dialog_controller.gd")
+const PathResolverScript = preload("res://scripts/library/path_resolver.gd")
 
 # -- PRELOAD REFERENCES --
 @onready var page_projects = $AppLayout/Content/PageProjects
@@ -145,11 +146,46 @@ var tools_page_controller: ToolsPageController
 var settings_controller: SettingsController
 var download_dialog_controller: DownloadDialogController
 
-func _resolve_ogs_root_path() -> String:
-	var local_app_data = OS.get_environment("LOCALAPPDATA")
-	if not local_app_data.is_empty():
-		return local_app_data.path_join("OGS")
-	return OS.get_user_data_dir().path_join("OGS")
+## Resolves the base OGS configuration root path for the current platform.
+## On Windows: %LOCALAPPDATA%/OGS (falling back to user_data_dir/OGS).
+## On Unix/Linux: $HOME/.config/ogs-launcher (falling back to user_data_dir/OGS).
+func _resolve_ogs_root_path(
+	os_name_override: String = "",
+	env_provider: Callable = Callable(),
+	user_data_dir_override: String = ""
+) -> String:
+	var host_os: String = OS.get_name() if os_name_override.is_empty() else os_name_override
+	var fallback_base: String = OS.get_user_data_dir() if user_data_dir_override.is_empty() else user_data_dir_override
+	if host_os == "Windows":
+		var local_app_data: String = String(env_provider.call("LOCALAPPDATA")) if env_provider.is_valid() else OS.get_environment("LOCALAPPDATA")
+		if not local_app_data.is_empty():
+			return local_app_data.path_join("OGS")
+		return fallback_base.path_join("OGS")
+
+	var home_dir: String = String(env_provider.call("HOME")) if env_provider.is_valid() else OS.get_environment("HOME")
+	if not home_dir.is_empty():
+		return home_dir.path_join(".config").path_join("ogs-launcher")
+	return fallback_base.path_join("OGS")
+
+## Resolves the Central Library root path consistently with PathResolver.
+## Uses PathResolver.get_library_root() when available, falling back to
+## <ogs_root_path>/Library on Windows or <ogs_root_path>/library on Unix.
+func _resolve_library_root_path(
+	ogs_root_path: String,
+	os_name_override: String = "",
+	library_root_override: Variant = null
+) -> String:
+	var resolved_library_root: String = ""
+	if library_root_override != null:
+		resolved_library_root = String(library_root_override)
+	elif os_name_override.is_empty():
+		var resolver: PathResolver = PathResolverScript.new()
+		resolved_library_root = resolver.get_library_root()
+	if not resolved_library_root.is_empty():
+		return resolved_library_root
+	var host_os: String = OS.get_name() if os_name_override.is_empty() else os_name_override
+	var library_dir_name: String = "Library" if host_os == "Windows" else "library"
+	return ogs_root_path.path_join(library_dir_name)
 
 func _apply_global_theme() -> void:
 	var global_theme: Theme = Theme.new()
@@ -441,8 +477,8 @@ func _ready() -> void:
 	OgsLogger.set_level(OgsLogger.Level.DEBUG)
 	OgsLogger.info("launcher_started", {"component": "app"})
 	
-	var ogs_root_path = _resolve_ogs_root_path()
-	var library_root_path = ogs_root_path.path_join("Library")
+	var ogs_root_path: String = _resolve_ogs_root_path()
+	var library_root_path: String = _resolve_library_root_path(ogs_root_path)
 	onboarding_wizard = OnboardingWizardScript.new()
 	onboarding_wizard.setup(get_tree(), library_root_path, onboarding_dialog, ogs_root_path)
 	onboarding_wizard.wizard_completed.connect(func(success, message):
