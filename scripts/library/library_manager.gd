@@ -31,6 +31,7 @@ class_name LibraryManager
 const OgsLogger = preload("res://scripts/logging/logger.gd")
 
 var path_resolver: PathResolver
+var os_name_provider: Callable = Callable()
 
 func _init() -> void:
 	path_resolver = PathResolver.new()
@@ -327,9 +328,9 @@ func _calculate_dir_size(dir_path: String) -> int:
 ## Discovers available versions and selects the highest installed version when multiple exist.
 ## Locates cmd/git.exe on Windows (standard PortableGit structure) or bin/git on Unix/macOS.
 ## Returns the absolute path to git executable, or empty string if not installed.
-func resolve_git_executable(version: String = "") -> String:
+func resolve_git_executable(version: String = "", os_name_override: String = "") -> String:
 	if not version.is_empty():
-		return _find_git_binary_in_version(version)
+		return _find_git_binary_in_version(version, os_name_override)
 	
 	var versions: Array[String] = get_available_versions("git")
 	if versions.is_empty():
@@ -339,22 +340,29 @@ func resolve_git_executable(version: String = "") -> String:
 	sorted_versions.sort_custom(Callable(self, "_compare_versions_descending"))
 	
 	for v in sorted_versions:
-		var exe: String = _find_git_binary_in_version(v)
+		var exe: String = _find_git_binary_in_version(v, os_name_override)
 		if not exe.is_empty():
 			return exe
 	
 	return ""
 
 ## Alias for resolve_git_executable.
-func get_git_executable(version: String = "") -> String:
-	return resolve_git_executable(version)
+func get_git_executable(version: String = "", os_name_override: String = "") -> String:
+	return resolve_git_executable(version, os_name_override)
 
-func _find_git_binary_in_version(version: String) -> String:
+func _get_host_os_name(os_name_override: String = "") -> String:
+	if not os_name_override.is_empty():
+		return os_name_override
+	if os_name_provider.is_valid():
+		return String(os_name_provider.call())
+	return OS.get_name()
+
+func _find_git_binary_in_version(version: String, os_name_override: String = "") -> String:
 	var tool_dir: String = get_tool_path("git", version)
 	if tool_dir.is_empty() or not DirAccess.dir_exists_absolute(tool_dir):
 		return ""
 	
-	if OS.get_name() == "Windows":
+	if _get_host_os_name(os_name_override) == "Windows":
 		var cmd_exe: String = tool_dir.path_join("cmd").path_join("git.exe")
 		if FileAccess.file_exists(cmd_exe):
 			return cmd_exe

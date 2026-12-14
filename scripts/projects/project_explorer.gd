@@ -5,6 +5,7 @@ class_name ProjectExplorer
 
 const FileTypeMapper = preload("res://scripts/tools/file_type_mapper.gd")
 const ToolCategoryMapper = preload("res://scripts/tools/tool_category_mapper.gd")
+const PathUtils = preload("res://scripts/utils/path_utils.gd")
 const OgsLogger = preload("res://scripts/logging/logger.gd")
 
 const TOOL_ICON_PATHS := {
@@ -28,6 +29,8 @@ var active_tool_ids: Array[String] = []
 var context_menu: PopupMenu
 var context_target_path: String = ""
 var _icon_cache: Dictionary = {}
+var os_name_provider: Callable = Callable()
+var shell_open_handler: Callable = Callable()
 
 func _init(tree_node: Tree) -> void:
 	tree = tree_node
@@ -58,18 +61,25 @@ func _on_item_mouse_selected(position: Vector2, mouse_button_index: int) -> void
 func _on_context_menu_id_pressed(id: int) -> void:
 	if id == 0 and not context_target_path.is_empty():
 		var path_to_open: String = ProjectSettings.globalize_path(context_target_path)
-		
+
 		# Validate path to prevent arbitrary URL execution and ensure it stays inside the loaded project.
-		var normalized_root: String = current_project_dir.simplify_path().to_lower()
-		var normalized_path: String = path_to_open.simplify_path().to_lower()
-		if current_project_dir.is_empty() or not path_to_open.is_absolute_path() or path_to_open.contains("://") or (normalized_path != normalized_root and not normalized_path.begins_with(normalized_root + "/")):
+		var host_os: String = String(os_name_provider.call()) if os_name_provider.is_valid() else ""
+		var is_contained: bool = (
+			PathUtils.is_path_under_root(path_to_open, current_project_dir)
+			if host_os.is_empty()
+			else PathUtils.is_path_under_root(path_to_open, current_project_dir, host_os)
+		)
+		if current_project_dir.is_empty() or not path_to_open.is_absolute_path() or path_to_open.contains("://") or not is_contained:
 			OgsLogger.warn("invalid_shell_open_path", {"component": "project_explorer", "absolute_path": path_to_open})
 			return
-			
+
 		if not DirAccess.dir_exists_absolute(path_to_open):
 			path_to_open = path_to_open.get_base_dir()
-			
-		OS.shell_show_in_file_manager(path_to_open)
+
+		if shell_open_handler.is_valid():
+			shell_open_handler.call(path_to_open)
+		else:
+			OS.shell_show_in_file_manager(path_to_open)
 
 ## Loads a new project directory into the Tree.
 ## When active_tool_ids is omitted or empty, reads tool IDs from <project_dir>/ogs_stack.json if present.

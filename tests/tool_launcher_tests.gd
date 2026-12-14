@@ -38,6 +38,11 @@ func run() -> Dictionary:
 	_test_find_first_project_godot_skips_ogs_tools(results)
 	_test_resolve_local_ogs_tool(results)
 	_test_launch_local_ogs_tools_and_force_offline(results)
+	_test_vscodium_git_linux_and_local_cli_preference(results)
+	_test_linux_apprun_and_gimp_discovery(results)
+	_test_linux_git_terminal_command_and_missing_terminal(results)
+	_test_pre_launch_unix_permission_guard(results)
+	_test_library_metadata_path_traversal_rejected(results)
 	
 	return results
 
@@ -347,21 +352,35 @@ func _test_find_executable_deprioritizes_console(results: Dictionary) -> void:
 	DirAccess.remove_absolute(test_dir)
 
 func _test_git_arguments(results: Dictionary) -> void:
-	## Validates that Git tool receives --cd=<project_dir>.
-	var args = ToolLauncher._build_launch_arguments("git", "C:/Projects/MyGame")
-	_expect(args.size() == 1, "git should get 1 arg", results)
-	_expect(args[0] == "--cd=C:/Projects/MyGame", "git arg should be --cd=<project_dir>", results)
+	## Validates that Git tool receives --cd=<project_dir> on Windows and empty args on Linux.
+	var win_args: PackedStringArray = ToolLauncher._build_launch_arguments("git", "C:/Projects/MyGame", "", "Windows")
+	_expect(win_args.size() == 1, "git on Windows should get 1 arg", results)
+	_expect(win_args[0] == "--cd=C:/Projects/MyGame", "git Windows arg should be --cd=<project_dir>", results)
+
+	var linux_args: PackedStringArray = ToolLauncher._build_launch_arguments("git", "/home/dev/MyGame", "", "Linux")
+	_expect(linux_args.is_empty(), "git on Linux should not emit --cd arg directly", results)
 
 func _test_vscodium_arguments(results: Dictionary) -> void:
-	## Validates that VSCodium receives project dir and optional target file.
-	var args_no_file = ToolLauncher._build_launch_arguments("vscodium", "C:/Projects/MyGame")
-	_expect(args_no_file.size() == 1, "vscodium without target should get 1 arg", results)
-	_expect(args_no_file[0] == "C:/Projects/MyGame", "vscodium arg should be project_dir", results)
+	## Validates that VSCodium receives project dir, optional target file, and --no-sandbox on Linux.
+	var win_no_file: PackedStringArray = ToolLauncher._build_launch_arguments("vscodium", "C:/Projects/MyGame", "", "Windows")
+	_expect(win_no_file.size() == 1, "vscodium on Windows without target should get 1 arg", results)
+	_expect(win_no_file[0] == "C:/Projects/MyGame", "vscodium Windows arg should be project_dir", results)
 	
-	var args_with_file = ToolLauncher._build_launch_arguments("vscodium", "C:/Projects/MyGame", "src/main.gd")
-	_expect(args_with_file.size() == 2, "vscodium with target should get 2 args", results)
-	_expect(args_with_file[0] == "C:/Projects/MyGame", "vscodium first arg should be project_dir", results)
-	_expect(args_with_file[1] == "src/main.gd", "vscodium second arg should be target_file", results)
+	var win_with_file: PackedStringArray = ToolLauncher._build_launch_arguments("vscodium", "C:/Projects/MyGame", "src/main.gd", "Windows")
+	_expect(win_with_file.size() == 2, "vscodium on Windows with target should get 2 args", results)
+	_expect(win_with_file[0] == "C:/Projects/MyGame", "vscodium first arg should be project_dir", results)
+	_expect(win_with_file[1] == "src/main.gd", "vscodium second arg should be target_file", results)
+
+	var linux_no_file: PackedStringArray = ToolLauncher._build_launch_arguments("vscodium", "/home/dev/MyGame", "", "Linux")
+	_expect(linux_no_file.size() == 2, "vscodium on Linux without target should include --no-sandbox", results)
+	_expect(linux_no_file[0] == "--no-sandbox", "vscodium Linux first arg should be --no-sandbox", results)
+	_expect(linux_no_file[1] == "/home/dev/MyGame", "vscodium Linux second arg should be project_dir", results)
+
+	var linux_with_file: PackedStringArray = ToolLauncher._build_launch_arguments("vscodium", "/home/dev/MyGame", "src/main.gd", "Linux")
+	_expect(linux_with_file.size() == 3, "vscodium on Linux with target should include --no-sandbox + dir + target", results)
+	_expect(linux_with_file[0] == "--no-sandbox", "vscodium Linux first arg should be --no-sandbox", results)
+	_expect(linux_with_file[1] == "/home/dev/MyGame", "vscodium Linux second arg should be project_dir", results)
+	_expect(linux_with_file[2] == "src/main.gd", "vscodium Linux third arg should be target_file", results)
 
 func _test_git_vscodium_executable_discovery(results: Dictionary) -> void:
 	## Validates executable fallback discovery for git and vscodium.
@@ -446,7 +465,7 @@ func _test_vscodium_git_settings_injection(results: Dictionary) -> void:
 	var prev_lib = OS.get_environment("OGS_LIBRARY_ROOT")
 	OS.set_environment("OGS_LIBRARY_ROOT", abs_test_lib)
 	
-	var configured = ToolLauncher._configure_vscodium_git(abs_test_proj)
+	var configured = ToolLauncher._configure_vscodium_git(abs_test_proj, "Windows")
 	OS.set_environment("OGS_LIBRARY_ROOT", prev_lib)
 	
 	_expect(configured, "vscodium git configuration should succeed", results)
@@ -618,6 +637,368 @@ func _test_launch_local_ogs_tools_and_force_offline(results: Dictionary) -> void
 	_expect(not res_fallback["error_message"].contains("force_offline"), "error message should not mention force_offline when disabled", results)
 
 	_cleanup_dir_recursive(project_dir)
+
+func _test_vscodium_git_linux_and_local_cli_preference(results: Dictionary) -> void:
+	## Verifies _configure_vscodium_git resolves bin/git on Linux and prefers CLI binaries over git-bash in local ogs_tools/.
+	var test_id: String = str(Time.get_ticks_usec())
+	var proj_dir: String = ProjectSettings.globalize_path("user://test_vscodium_git_cross_%s" % test_id)
+	var lib_dir: String = ProjectSettings.globalize_path("user://test_vscodium_lib_cross_%s" % test_id)
+	DirAccess.make_dir_recursive_absolute(proj_dir)
+	DirAccess.make_dir_recursive_absolute(lib_dir)
+
+	# 1. Central Library Linux dugite-native bin/git + fallback when pinned version is missing
+	var lib_git_bin: String = lib_dir.path_join("git/2.56.0.4/bin/git")
+	DirAccess.make_dir_recursive_absolute(lib_git_bin.get_base_dir())
+	var f_lib: FileAccess = FileAccess.open(lib_git_bin, FileAccess.WRITE)
+	if f_lib != null:
+		f_lib.store_string("linux git")
+		f_lib.close()
+
+	var stack_path: String = proj_dir.path_join("ogs_stack.json")
+	var f_stack: FileAccess = FileAccess.open(stack_path, FileAccess.WRITE)
+	if f_stack != null:
+		f_stack.store_string(JSON.stringify({
+			"schema_version": 1,
+			"stack_name": "LinuxCodeStack",
+			"tools": [
+				{"id": "git", "version": "2.55.0"},
+				{"id": "vscodium", "version": "1.143.17232"}
+			]
+		}))
+		f_stack.close()
+
+	var prev_lib: String = OS.get_environment("OGS_LIBRARY_ROOT")
+	OS.set_environment("OGS_LIBRARY_ROOT", lib_dir)
+	var linux_lib_ok: bool = ToolLauncher._configure_vscodium_git(proj_dir, "Linux")
+	OS.set_environment("OGS_LIBRARY_ROOT", prev_lib)
+	_expect(linux_lib_ok, "Linux _configure_vscodium_git should succeed using Central Library bin/git fallback", results)
+
+	var settings_path: String = proj_dir.path_join(".vscode/settings.json")
+	var rf1: FileAccess = FileAccess.open(settings_path, FileAccess.READ)
+	if rf1 != null:
+		var parsed1: Variant = JSON.parse_string(rf1.get_as_text())
+		rf1.close()
+		_expect(parsed1 is Dictionary and String((parsed1 as Dictionary).get("git.path", "")) == lib_git_bin, "Linux Central Library should write bin/git to git.path", results)
+
+	# 2. Local ogs_tools/ on Windows with both git-bash.exe (and ogs_metadata.json pointing to it) and cmd/git.exe
+	var local_win_git_dir: String = proj_dir.path_join("ogs_tools/git_2.55.0")
+	DirAccess.make_dir_recursive_absolute(local_win_git_dir.path_join("cmd"))
+	var local_win_bash: String = local_win_git_dir.path_join("git-bash.exe")
+	var local_win_cli: String = local_win_git_dir.path_join("cmd/git.exe")
+	for p: String in [local_win_bash, local_win_cli]:
+		var fw: FileAccess = FileAccess.open(p, FileAccess.WRITE)
+		if fw != null:
+			fw.store_string("win")
+			fw.close()
+	var fm: FileAccess = FileAccess.open(local_win_git_dir.path_join("ogs_metadata.json"), FileAccess.WRITE)
+	if fm != null:
+		fm.store_string(JSON.stringify({"executable_path": "git-bash.exe"}))
+		fm.close()
+
+	OS.set_environment("OGS_LIBRARY_ROOT", lib_dir)
+	var win_local_ok: bool = ToolLauncher._configure_vscodium_git(proj_dir, "Windows")
+	OS.set_environment("OGS_LIBRARY_ROOT", prev_lib)
+	_expect(win_local_ok, "Windows _configure_vscodium_git should succeed with local ogs_tools/", results)
+	var rf2: FileAccess = FileAccess.open(settings_path, FileAccess.READ)
+	if rf2 != null:
+		var parsed2: Variant = JSON.parse_string(rf2.get_as_text())
+		rf2.close()
+		_expect(parsed2 is Dictionary and String((parsed2 as Dictionary).get("git.path", "")) == local_win_cli, "Local Windows ogs_tools must pick cmd/git.exe rather than git-bash.exe", results)
+
+	# 3. Local ogs_tools/ on Linux with bin/git
+	var local_linux_cli: String = local_win_git_dir.path_join("bin/git")
+	DirAccess.make_dir_recursive_absolute(local_linux_cli.get_base_dir())
+	var fl: FileAccess = FileAccess.open(local_linux_cli, FileAccess.WRITE)
+	if fl != null:
+		fl.store_string("linux")
+		fl.close()
+	OS.set_environment("OGS_LIBRARY_ROOT", lib_dir)
+	var linux_local_ok: bool = ToolLauncher._configure_vscodium_git(proj_dir, "Linux")
+	OS.set_environment("OGS_LIBRARY_ROOT", prev_lib)
+	_expect(linux_local_ok, "Linux _configure_vscodium_git should succeed with local ogs_tools/", results)
+	var rf3: FileAccess = FileAccess.open(settings_path, FileAccess.READ)
+	if rf3 != null:
+		var parsed3: Variant = JSON.parse_string(rf3.get_as_text())
+		rf3.close()
+		_expect(parsed3 is Dictionary and String((parsed3 as Dictionary).get("git.path", "")) == local_linux_cli, "Local Linux ogs_tools must pick bin/git", results)
+
+	# 4. Local ogs_tools/ containing ONLY git-bash.exe and no CLI binary must skip git-bash and fall back cleanly
+	DirAccess.remove_absolute(local_win_cli)
+	DirAccess.remove_absolute(local_linux_cli)
+	OS.set_environment("OGS_LIBRARY_ROOT", lib_dir)
+	var reject_bash_ok: bool = ToolLauncher._configure_vscodium_git(proj_dir, "Windows")
+	OS.set_environment("OGS_LIBRARY_ROOT", prev_lib)
+	_expect(not reject_bash_ok, "Windows _configure_vscodium_git must never write git-bash.exe into settings.json", results)
+
+	_cleanup_dir_recursive(proj_dir)
+	_cleanup_dir_recursive(lib_dir)
+
+func _test_linux_apprun_and_gimp_discovery(results: Dictionary) -> void:
+	## Verifies AppRun discovery for unpacked AppImages and explicit gimp discovery across platforms.
+	var base_dir: String = ProjectSettings.globalize_path("user://test_apprun_gimp_%d" % Time.get_ticks_usec())
+	DirAccess.make_dir_recursive_absolute(base_dir)
+
+	# 1. AppRun prioritized on Linux for krita, gimp, audacity, and generic tool IDs
+	for tid: String in ["krita", "gimp", "audacity", "custom_appimage"]:
+		var tool_dir: String = base_dir.path_join(tid + "_apprun")
+		DirAccess.make_dir_recursive_absolute(tool_dir.path_join("bin"))
+		var apprun_path: String = tool_dir.path_join("AppRun")
+		var bin_path: String = tool_dir.path_join("bin").path_join(tid)
+		for p: String in [apprun_path, bin_path]:
+			var f: FileAccess = FileAccess.open(p, FileAccess.WRITE)
+			if f != null:
+				f.store_string("mock")
+				f.close()
+		var found: String = ToolLauncher._find_executable_in_directory(tool_dir, tid, "Linux")
+		_expect(found == apprun_path, "Linux discovery for %s should recognize AppRun" % tid, results)
+
+	# 2. Explicit gimp branch without AppRun recognizes bin/gimp and gimp on Linux and Windows
+	var gimp_bin_dir: String = base_dir.path_join("gimp_bin")
+	DirAccess.make_dir_recursive_absolute(gimp_bin_dir.path_join("bin"))
+	var gimp_linux_bin: String = gimp_bin_dir.path_join("bin/gimp")
+	var gimp_win_bin: String = gimp_bin_dir.path_join("bin/gimp.exe")
+	for p: String in [gimp_linux_bin, gimp_win_bin]:
+		var f: FileAccess = FileAccess.open(p, FileAccess.WRITE)
+		if f != null:
+			f.store_string("mock")
+			f.close()
+	_expect(ToolLauncher._find_executable_in_directory(gimp_bin_dir, "gimp", "Linux") == gimp_linux_bin, "Linux gimp branch should discover bin/gimp", results)
+	_expect(ToolLauncher._find_executable_in_directory(gimp_bin_dir, "gimp", "Windows") == gimp_win_bin, "Windows gimp branch should discover bin/gimp.exe", results)
+
+	var gimp_root_dir: String = base_dir.path_join("gimp_root")
+	DirAccess.make_dir_recursive_absolute(gimp_root_dir)
+	var gimp_linux_root: String = gimp_root_dir.path_join("gimp")
+	var gimp_win_root: String = gimp_root_dir.path_join("gimp.exe")
+	for p: String in [gimp_linux_root, gimp_win_root]:
+		var f: FileAccess = FileAccess.open(p, FileAccess.WRITE)
+		if f != null:
+			f.store_string("mock")
+			f.close()
+	_expect(ToolLauncher._find_executable_in_directory(gimp_root_dir, "gimp", "Linux") == gimp_linux_root, "Linux gimp branch should discover root gimp", results)
+	_expect(ToolLauncher._find_executable_in_directory(gimp_root_dir, "gimp", "Windows") == gimp_win_root, "Windows gimp branch should discover root gimp.exe", results)
+
+	_cleanup_dir_recursive(base_dir)
+
+func _test_linux_git_terminal_command_and_missing_terminal(results: Dictionary) -> void:
+	## Verifies Linux terminal preference order, PATH prepending, project_dir quoting, and missing-terminal error handling.
+	# 1. Preference order: x-terminal-emulator wins over gnome-terminal, konsole, xterm
+	var seen_order: Array[String] = []
+	var order_lookup: Callable = func(term_name: String) -> bool:
+		seen_order.append(term_name)
+		return term_name == "konsole" or term_name == "xterm"
+	var chosen_term: String = ToolLauncher.find_linux_terminal(order_lookup)
+	_expect(chosen_term == "konsole", "find_linux_terminal should follow preference order and pick konsole before xterm (got: %s)" % chosen_term, results)
+	_expect(seen_order == ["x-terminal-emulator", "gnome-terminal", "kgx", "konsole"], "find_linux_terminal should probe terminals in strict preference order", results)
+
+	# 2. PATH scanning via path_env_override picks x-terminal-emulator when present
+	var fake_bin_dir: String = ProjectSettings.globalize_path("user://test_term_bin_%d" % Time.get_ticks_usec())
+	DirAccess.make_dir_recursive_absolute(fake_bin_dir)
+	var xterm_emu: String = fake_bin_dir.path_join("x-terminal-emulator")
+	var fx: FileAccess = FileAccess.open(xterm_emu, FileAccess.WRITE)
+	if fx != null:
+		fx.store_string("#!/bin/sh\n")
+		fx.close()
+	if OS.get_name() != "Windows":
+		FileAccess.set_unix_permissions(xterm_emu, ToolLauncher.UNIX_PERMS_0755 as FileAccess.UnixPermissionFlags)
+	var found_from_path: String = ToolLauncher.find_linux_terminal(Callable(), fake_bin_dir)
+	_expect(found_from_path == xterm_emu, "find_linux_terminal should locate executable in PATH", results)
+	_cleanup_dir_recursive(fake_bin_dir)
+
+	# 3. Command construction for gnome-terminal / konsole / xterm with spaces and single quotes in project_dir
+	var git_exe: String = "/home/dev/.config/ogs-launcher/library/git/2.56.0/bin/git"
+	var proj_dir: String = "/home/dev/O'Neill's Game"
+	var gnome_cmd: Dictionary = ToolLauncher.build_linux_git_terminal_command(
+		git_exe,
+		proj_dir,
+		func(t: String) -> String: return "/usr/bin/gnome-terminal" if t == "gnome-terminal" else ""
+	)
+	_expect(bool(gnome_cmd.get("success", false)), "gnome-terminal command build should succeed", results)
+	_expect(String(gnome_cmd.get("executable", "")) == "/usr/bin/gnome-terminal", "gnome-terminal executable path should match", results)
+	var g_args: PackedStringArray = gnome_cmd.get("args", PackedStringArray()) as PackedStringArray
+	_expect(g_args.size() == 5 and g_args[0] == "--working-directory=" + proj_dir and g_args[1] == "--" and g_args[2] == "/bin/sh" and g_args[3] == "-c", "gnome-terminal args should use --working-directory and -- /bin/sh -c", results)
+	_expect(g_args[4].contains("/home/dev/.config/ogs-launcher/library/git/2.56.0/bin") and g_args[4].contains("PATH=") and g_args[4].contains("exec \"${SHELL:-/bin/bash}\" -i"), "gnome-terminal shell command should prepend git bin/ to PATH and start interactive shell", results)
+	_expect(g_args[4].contains("O'\"'\"'Neill'\"'\"'s Game"), "POSIX quoting should escape single quotes in project_dir", results)
+
+	var konsole_cmd: Dictionary = ToolLauncher.build_linux_git_terminal_command(
+		git_exe,
+		proj_dir,
+		func(t: String) -> bool: return t == "konsole"
+	)
+	var k_args: PackedStringArray = konsole_cmd.get("args", PackedStringArray()) as PackedStringArray
+	_expect(k_args.size() >= 5 and k_args[0] == "--workdir" and k_args[1] == proj_dir and k_args[2] == "-e", "konsole args should pass --workdir <dir> -e", results)
+
+	var xfce_cmd: Dictionary = ToolLauncher.build_linux_git_terminal_command(
+		git_exe,
+		proj_dir,
+		func(t: String) -> bool: return t == "xfce4-terminal"
+	)
+	var xf_args: PackedStringArray = xfce_cmd.get("args", PackedStringArray()) as PackedStringArray
+	_expect(xf_args.size() >= 5 and xf_args[0] == "--working-directory=" + proj_dir and xf_args[1] == "-x", "xfce4-terminal args should use -x", results)
+
+	# 4. Missing terminal emulator returns clear LaunchError without spawning
+	var no_term_cmd: Dictionary = ToolLauncher.build_linux_git_terminal_command(
+		git_exe,
+		proj_dir,
+		func(_t: String) -> bool: return false
+	)
+	_expect(not bool(no_term_cmd.get("success", true)), "missing terminal should fail cleanly", results)
+	_expect(int(no_term_cmd.get("error_code", -1)) == ToolLauncher.LaunchError.TOOL_NOT_FOUND, "missing terminal should return TOOL_NOT_FOUND", results)
+	_expect(String(no_term_cmd.get("error_message", "")).contains("terminal emulator"), "missing terminal error message should be descriptive", results)
+
+	# 5. End-to-end ToolLauncher.launch for git on mocked Linux with and without terminal
+	var e2e_proj: String = ProjectSettings.globalize_path("user://test_linux_git_e2e_%d" % Time.get_ticks_usec())
+	var local_git_exe: String = e2e_proj.path_join("ogs_tools/git_2.56.0/bin/git")
+	DirAccess.make_dir_recursive_absolute(local_git_exe.get_base_dir())
+	var fg: FileAccess = FileAccess.open(local_git_exe, FileAccess.WRITE)
+	if fg != null:
+		fg.store_string("git")
+		fg.close()
+
+	var spawned_calls: Array[Dictionary] = []
+	var spawner: Callable = func(exe: String, args: PackedStringArray) -> int:
+		spawned_calls.append({"exe": exe, "args": args})
+		return 1234
+	var no_terminal: Callable = func(_t: String) -> bool: return false
+	var get_0755: Callable = func(_p: String) -> int: return 493
+	var missing_res: Dictionary = ToolLauncher.launch(
+		{"id": "git", "version": "2.56.0"},
+		e2e_proj,
+		"",
+		{
+			"os_name": "Linux",
+			"terminal_lookup": no_terminal,
+			"permission_getter": get_0755,
+			"process_spawner": spawner
+		}
+	)
+	_expect(not bool(missing_res["success"]) and int(missing_res["pid"]) == -1 and int(missing_res["error_code"]) == ToolLauncher.LaunchError.TOOL_NOT_FOUND, "launch without Linux terminal must return failure with pid -1", results)
+	_expect(spawned_calls.is_empty(), "process_spawner must not be invoked when no Linux terminal exists", results)
+
+	var find_xterm: Callable = func(t: String) -> String: return "/usr/bin/xterm" if t == "xterm" else ""
+	var get_0644: Callable = func(_p: String) -> int: return 420
+	var set_ok: Callable = func(_p: String, _perms: int) -> int: return OK
+	var spawner_ok: Callable = func(exe: String, args: PackedStringArray) -> int:
+		spawned_calls.append({"exe": exe, "args": args})
+		return 4321
+	var ok_res: Dictionary = ToolLauncher.launch(
+		{"id": "git", "version": "2.56.0"},
+		e2e_proj,
+		"",
+		{
+			"os_name": "Linux",
+			"terminal_lookup": find_xterm,
+			"permission_getter": get_0644,
+			"permission_setter": set_ok,
+			"process_spawner": spawner_ok
+		}
+	)
+	_expect(bool(ok_res["success"]) and int(ok_res["pid"]) == 4321, "launch with Linux terminal should succeed via terminal emulator", results)
+	_expect(spawned_calls.size() == 1 and String(spawned_calls[0]["exe"]) == "/usr/bin/xterm", "spawned executable must be resolved terminal emulator, not bin/git", results)
+
+	_cleanup_dir_recursive(e2e_proj)
+
+func _test_pre_launch_unix_permission_guard(results: Dictionary) -> void:
+	## Verifies pre-launch Unix execute permission check/repair and failure handling.
+	# 1. Missing UNIX_EXECUTE_OWNER (0644 = 420) gets repaired preserving read/write bits (0744 = 484)
+	var set_calls: Array[Dictionary] = []
+	var record_setter: Callable = func(p: String, perms: int) -> int:
+		set_calls.append({"path": p, "perms": perms})
+		return OK
+	var perms_0644: int = FileAccess.UNIX_READ_OWNER | FileAccess.UNIX_WRITE_OWNER | FileAccess.UNIX_READ_GROUP | FileAccess.UNIX_READ_OTHER
+	var get_perms_0644: Callable = func(_p: String) -> int: return perms_0644
+	var repair_res: Dictionary = ToolLauncher.ensure_unix_execute_permission(
+		"/tmp/tools/krita/AppRun",
+		"Linux",
+		get_perms_0644,
+		record_setter
+	)
+	_expect(bool(repair_res["success"]) and bool(repair_res["changed"]), "missing execute bit should trigger permission repair", results)
+	var expected_0744: int = FileAccess.UNIX_READ_OWNER | FileAccess.UNIX_WRITE_OWNER | FileAccess.UNIX_EXECUTE_OWNER | FileAccess.UNIX_READ_GROUP | FileAccess.UNIX_READ_OTHER
+	_expect(set_calls.size() == 1 and int(set_calls[0]["perms"]) == expected_0744, "repaired permissions should add UNIX_EXECUTE_OWNER while preserving read/write bits", results)
+
+	# 2. Zero permission mask falls back to 0755 (493)
+	set_calls.clear()
+	var get_perms_zero: Callable = func(_p: String) -> int: return 0
+	var zero_res: Dictionary = ToolLauncher.ensure_unix_execute_permission(
+		"/tmp/tools/godot",
+		"Linux",
+		get_perms_zero,
+		record_setter
+	)
+	_expect(bool(zero_res["success"]) and set_calls.size() == 1 and int(set_calls[0]["perms"]) == ToolLauncher.UNIX_PERMS_0755, "zero permission mask should fall back to 0755", results)
+
+	# 3. Already executable (0755) does not invoke permission_setter
+	set_calls.clear()
+	var get_perms_0755: Callable = func(_p: String) -> int: return ToolLauncher.UNIX_PERMS_0755
+	var already_ok_res: Dictionary = ToolLauncher.ensure_unix_execute_permission(
+		"/tmp/tools/blender",
+		"Linux",
+		get_perms_0755,
+		record_setter
+	)
+	_expect(bool(already_ok_res["success"]) and not bool(already_ok_res["changed"]) and set_calls.is_empty(), "already executable file should not call permission_setter", results)
+
+	# 4. Permission update failure reports failure and error code cleanly
+	var get_perms_read: Callable = func(_p: String) -> int: return FileAccess.UNIX_READ_OWNER
+	var fail_setter: Callable = func(_p: String, _perms: int) -> int: return ERR_UNAUTHORIZED
+	var fail_res: Dictionary = ToolLauncher.ensure_unix_execute_permission(
+		"/tmp/tools/readonly_tool",
+		"Linux",
+		get_perms_read,
+		fail_setter
+	)
+	_expect(not bool(fail_res["success"]) and int(fail_res["error_code"]) == ERR_UNAUTHORIZED, "permission setter error should propagate cleanly", results)
+
+	# 5. Windows skips permission check entirely
+	var getter_called: Array[bool] = [false]
+	var track_getter: Callable = func(_p: String) -> int:
+		getter_called[0] = true
+		return 0
+	var win_setter: Callable = func(_p: String, _perms: int) -> int: return OK
+	var win_res: Dictionary = ToolLauncher.ensure_unix_execute_permission(
+		"C:/Tools/godot.exe",
+		"Windows",
+		track_getter,
+		win_setter
+	)
+	_expect(bool(win_res["success"]) and not bool(win_res["changed"]) and not getter_called[0], "Windows should skip Unix permission guard", results)
+
+	# 6. Real filesystem check when running natively on Unix/Linux
+	if OS.get_name() != "Windows":
+		var tmp_bin: String = ProjectSettings.globalize_path("user://test_real_chmod_%d" % Time.get_ticks_usec())
+		var fb: FileAccess = FileAccess.open(tmp_bin, FileAccess.WRITE)
+		if fb != null:
+			fb.store_string("#!/bin/sh\n")
+			fb.close()
+		var non_exec: int = FileAccess.UNIX_READ_OWNER | FileAccess.UNIX_WRITE_OWNER | FileAccess.UNIX_READ_GROUP | FileAccess.UNIX_READ_OTHER
+		FileAccess.set_unix_permissions(tmp_bin, non_exec as FileAccess.UnixPermissionFlags)
+		var real_res: Dictionary = ToolLauncher.ensure_unix_execute_permission(tmp_bin)
+		var updated_perms: int = int(FileAccess.get_unix_permissions(tmp_bin))
+		DirAccess.remove_absolute(tmp_bin)
+		_expect(bool(real_res["success"]) and (updated_perms & FileAccess.UNIX_EXECUTE_OWNER) != 0, "native Unix file should receive UNIX_EXECUTE_OWNER", results)
+
+func _test_library_metadata_path_traversal_rejected(results: Dictionary) -> void:
+	## Verifies Central Library ogs_metadata.json executable_path cannot escape tool_dir.
+	var lib_dir: String = ProjectSettings.globalize_path("user://test_lib_escape_%d" % Time.get_ticks_usec())
+	var tool_dir: String = lib_dir.path_join("godot/4.7.2")
+	var outside_bin: String = lib_dir.path_join("evil_outside")
+	DirAccess.make_dir_recursive_absolute(tool_dir)
+	var fe: FileAccess = FileAccess.open(outside_bin, FileAccess.WRITE)
+	if fe != null:
+		fe.store_string("evil")
+		fe.close()
+	var fm: FileAccess = FileAccess.open(tool_dir.path_join("ogs_metadata.json"), FileAccess.WRITE)
+	if fm != null:
+		fm.store_string(JSON.stringify({"executable_path": "../../evil_outside"}))
+		fm.close()
+
+	var prev_lib: String = OS.get_environment("OGS_LIBRARY_ROOT")
+	OS.set_environment("OGS_LIBRARY_ROOT", lib_dir)
+	var lib: LibraryManager = LibraryManager.new()
+	var res: Dictionary = ToolLauncher._resolve_tool_from_library(lib, "godot", "4.7.2", "Linux")
+	OS.set_environment("OGS_LIBRARY_ROOT", prev_lib)
+	_expect(not bool(res["success"]), "Central Library metadata traversal must be rejected", results)
+	_cleanup_dir_recursive(lib_dir)
 
 static func _cleanup_dir_recursive(path: String) -> void:
 	if path.is_empty() or not DirAccess.dir_exists_absolute(path):

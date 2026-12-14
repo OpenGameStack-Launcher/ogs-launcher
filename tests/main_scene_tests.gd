@@ -32,6 +32,7 @@ func run() -> Dictionary:
 	_test_projects_status_bar_structure(results)
 	_test_page_projects_hierarchy_and_separation(results)
 	_test_startup_tools_and_connectivity_lifecycle(results)
+	_test_config_and_library_root_resolution(results)
 	return results
 
 func _expect(condition: bool, message: String, results: Dictionary) -> void:
@@ -805,6 +806,68 @@ func _test_startup_tools_and_connectivity_lifecycle(results: Dictionary) -> void
 		instance.notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
 		_expect(instance.tools_controller._active_http_requests.is_empty(), "NOTIFICATION_WM_CLOSE_REQUEST should clear active http requests", results)
 		_expect(dummy_http.is_queued_for_deletion(), "dummy http should be queued for deletion", results)
+
+	instance.free()
+
+func _test_config_and_library_root_resolution(results: Dictionary) -> void:
+	## Verifies cross-platform OGS config root and library root resolution in main.gd.
+	var main_script: GDScript = load("res://main.gd") as GDScript
+	_expect(main_script != null, "main.gd should load for root resolution tests", results)
+	if main_script == null:
+		return
+
+	var instance: Node = main_script.new() as Node
+	_expect(instance != null, "main.gd should instantiate cleanly", results)
+	if instance == null:
+		return
+
+	# 1. Non-Windows (Linux) with HOME set resolves ~/.config/ogs-launcher and ~/.config/ogs-launcher/library
+	var linux_root: String = instance._resolve_ogs_root_path(
+		"Linux",
+		func(key: String) -> String: return "/home/tester" if key == "HOME" else "",
+		"/tmp/userdata"
+	)
+	_expect(linux_root == "/home/tester/.config/ogs-launcher", "Linux OGS root should align with ~/.config/ogs-launcher (got: %s)" % linux_root, results)
+
+	var linux_lib_fallback: String = instance._resolve_library_root_path(linux_root, "Linux")
+	_expect(linux_lib_fallback == "/home/tester/.config/ogs-launcher/library", "Linux library fallback should use lowercase library directory (got: %s)" % linux_lib_fallback, results)
+
+	# 2. Non-Windows (Linux) with HOME unset falls back to user_data_dir/OGS and user_data_dir/OGS/library
+	var linux_no_home_root: String = instance._resolve_ogs_root_path(
+		"Linux",
+		func(_key: String) -> String: return "",
+		"/tmp/userdata"
+	)
+	_expect(linux_no_home_root == "/tmp/userdata/OGS", "Linux OGS root should fall back to user_data_dir/OGS when HOME is unset (got: %s)" % linux_no_home_root, results)
+
+	var linux_no_home_lib: String = instance._resolve_library_root_path(linux_no_home_root, "Linux")
+	_expect(linux_no_home_lib == "/tmp/userdata/OGS/library", "Linux library fallback without HOME should use lowercase library (got: %s)" % linux_no_home_lib, results)
+
+	# 3. Windows keeps %LOCALAPPDATA%/OGS and Library casing, with user_data_dir fallback
+	var win_root: String = instance._resolve_ogs_root_path(
+		"Windows",
+		func(key: String) -> String: return "C:/Users/tester/AppData/Local" if key == "LOCALAPPDATA" else "",
+		"C:/Users/tester/AppData/Roaming/Godot"
+	)
+	_expect(win_root == "C:/Users/tester/AppData/Local/OGS", "Windows OGS root should resolve LOCALAPPDATA/OGS (got: %s)" % win_root, results)
+
+	var win_lib_fallback: String = instance._resolve_library_root_path(win_root, "Windows")
+	_expect(win_lib_fallback == "C:/Users/tester/AppData/Local/OGS/Library", "Windows library fallback should preserve capitalized Library (got: %s)" % win_lib_fallback, results)
+
+	var win_no_appdata_root: String = instance._resolve_ogs_root_path(
+		"Windows",
+		func(_key: String) -> String: return "",
+		"C:/Users/tester/AppData/Roaming/Godot"
+	)
+	_expect(win_no_appdata_root == "C:/Users/tester/AppData/Roaming/Godot/OGS", "Windows OGS root should fall back to user_data_dir/OGS when LOCALAPPDATA is unset", results)
+
+	# 4. PathResolver alignment when library_root_override is present vs empty
+	var resolver_override_lib: String = instance._resolve_library_root_path(linux_root, "Linux", "/custom/ogs/library")
+	_expect(resolver_override_lib == "/custom/ogs/library", "_resolve_library_root_path should prefer resolved PathResolver root", results)
+
+	var live_resolver: PathResolver = PathResolver.new()
+	var live_lib: String = instance._resolve_library_root_path(instance._resolve_ogs_root_path())
+	_expect(live_lib == live_resolver.get_library_root(), "_resolve_library_root_path should align with PathResolver.get_library_root() on live host", results)
 
 	instance.free()
 
