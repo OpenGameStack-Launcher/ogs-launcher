@@ -698,6 +698,13 @@ Granular, actionable items for the Tools/Projects page redesign:
 - Synchronized `docs/Design_Doc.md`, `docs/SECURITY_CONSIDERATIONS.md`, `docs/TESTING.md`, `docs/MANUAL_TESTING.md`, and `docs/The_Plan.md`.
 - 38 test suites passing (2768 total tests) with zero failures.
 
+**Linux x86_64 Export Preset, Packaging Script, and Dual-OS CI/Release Workflows (Issue #195, Dec 14, 2026):**
+- Registered `"Linux"="Linux"` and `[preset.1]` (`platform="Linux"`, `binary_format/architecture="x86_64"`, `binary_format/embed_pck=false`, `texture_format/s3tc_bptc=true`, `export_path="artifacts/release/OGS-Launcher-linux-x86_64/OGS-Launcher.x86_64"`) in `export_presets.cfg` alongside `[preset.0]` (`Windows Desktop`).
+- Added `*.sh text eol=lf` in `.gitattributes` and created `scripts/release/build_release_package.sh` (LF, `100755`) supporting `--version`, `--godot-path`, `--skip-tests`, and `--skip-archive` to export `OGS-Launcher.x86_64` (`0755`) and `OGS-Launcher.pck`, generate `README.txt`, and emit `OGS-Launcher-linux-x86_64-<version>.tar.gz` and `.tar.gz.sha256`.
+- Added parallel `test-and-package-smoke-linux` (`ubuntu-latest`) in `.github/workflows/ci.yml` and `build-linux64` (`ubuntu-latest`) in `.github/workflows/release.yml`, updating `publish-release` (`needs: [build-win64, build-linux64]`) and `.agents/skills/release-management/SKILL.md` to verify and publish all 4 Windows and Linux release assets with both SHA-256 checksums.
+- Expanded `tests/release_packaging_tests.gd` and synchronized `docs/RELEASE_PACKAGING.md`, `docs/TESTING.md`, `docs/MANUAL_TESTING.md`, `docs/The_Plan.md`, and `README.md`.
+- 38 test suites passing (2813 total tests) with zero failures.
+
 **Next: Mid-Term Enhancements (Phase 3 - March-May 2026)**
 - Multi-select downloads and download queue management
 - Collapsible UI sections for scalability

@@ -50,18 +50,21 @@ The heart of the stack is the **OGS Launcher**, a custom application (built in G
 
 ## 📂 Documentation
 * **[Technical Design Document](docs/Design_Doc.md):** Deep dive into the "Frozen Stack" architecture, directory structure, and `ogs_stack.json` schema.
-* **[Release Packaging Guide](docs/RELEASE_PACKAGING.md):** Build and publish Windows release ZIP packages for distribution.
+* **[Release Packaging Guide](docs/RELEASE_PACKAGING.md):** Build and publish Windows x64 (`.zip`) and Linux x86_64 (`.tar.gz`) release packages for distribution.
 * **[Testing Guide](docs/TESTING.md):** How to run the automated test suite and what each test covers.
 * **[Manual Testing Guide](docs/MANUAL_TESTING.md):** Step-by-step user-facing test scenarios for both editor and installed-build modes.
 * **[Sample Projects](samples/README.txt):** Quick launcher test inputs for both development/linked mode and sealed-style mode.
 
 ## ⬇️ Download
 
-A pre-built Windows binary is available for testing:
+Pre-built portable releases are distributed via GitHub Releases (Windows x64 `.zip` and Linux x86_64 `.tar.gz` starting with dual-OS releases):
 
-**[Download OGS Launcher (Latest Windows x64 Release)](https://github.com/OpenGameStack-Launcher/ogs-launcher/releases/latest)**
+**[Download OGS Launcher (Latest Release)](https://github.com/OpenGameStack-Launcher/ogs-launcher/releases/latest)**
 
-Extract the ZIP, keep `OGS-Launcher.exe` and `OGS-Launcher.pck` together, and run. No installation required.
+- **Windows x64:** Extract `OGS-Launcher-win64-<version>.zip`, keep `OGS-Launcher.exe` and `OGS-Launcher.pck` together, and run `OGS-Launcher.exe`.
+- **Linux x86_64:** Extract `OGS-Launcher-linux-x86_64-<version>.tar.gz`, keep `OGS-Launcher.x86_64` and `OGS-Launcher.pck` together, and run `./OGS-Launcher.x86_64`.
+
+No installation required.
 
 ---
 
