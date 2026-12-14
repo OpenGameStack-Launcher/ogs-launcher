@@ -42,7 +42,7 @@ const ToolCategoryMapper = preload("res://scripts/tools/tool_category_mapper.gd"
 const StackManifest = preload("res://scripts/manifest/stack_manifest.gd")
 
 ## Emitted when seal operation completes (success or failure).
-signal seal_completed(success: bool, zip_path: String)
+signal seal_completed(success: bool, archive_path: String)
 
 var _seal_dialog: AcceptDialog
 var _status_label: Label
@@ -55,10 +55,16 @@ var _cancel_button: Button
 
 var _current_state: State = State.IDLE
 var _pending_project_path: String = ""
-var _last_sealed_zip: String = ""
+var _last_sealed_archive: String = ""
 var _seal_in_progress: bool = false
 var _seal_thread: Thread
 var _seal_started_at_msec: int = 0
+
+## Optional host-OS override for testing: func() -> String (defaults to OS.get_name()).
+var os_name_provider: Callable = Callable()
+
+## Optional file-manager launcher seam for testing: func(folder_path: String) -> void.
+var shell_open_handler: Callable = Callable()
 
 var _cancel_mutex: Mutex = Mutex.new()
 var _is_cancel_requested: bool = false
@@ -300,7 +306,8 @@ func _show_confirmation(project_path: String) -> void:
 			bulleted.append("  • %s" % str(item))
 		tools_text = "\n".join(bulleted)
 
-	var notice_text: String = "This operation will bundle the project and all of its configured tools into a standalone .zip archive. The packaging process will copy tool binaries and may take several minutes to complete."
+	var archive_ext: String = ".tar.gz" if _get_host_os_name() == "Linux" else ".zip"
+	var notice_text: String = "This operation will bundle the project and all of its configured tools into a standalone %s archive. The packaging process will copy tool binaries and may take several minutes to complete." % archive_ext
 
 	if is_instance_valid(_output_label):
 		_output_label.text = "Target Project: %s\n\nConfigured Stack Tools:\n%s\n\nNotice:\n%s" % [
@@ -527,10 +534,10 @@ func _run_seal_async(project_path: String) -> void:
 			_show_cancelled(result)
 		seal_completed.emit(false, "")
 	elif result.success:
-		_last_sealed_zip = String(result.get("sealed_zip", ""))
+		_last_sealed_archive = _extract_archive_path(result)
 		if can_present_result_ui:
 			_show_success(result)
-		seal_completed.emit(true, _last_sealed_zip)
+		seal_completed.emit(true, _last_sealed_archive)
 	else:
 		if can_present_result_ui:
 			_show_error("Seal operation failed.", result.get("errors", []))
@@ -545,6 +552,8 @@ func _start_seal_thread(project_path: String) -> int:
 func _threaded_seal_operation(project_path: String) -> Dictionary:
 	## Performs the full seal workflow off the main thread.
 	var sealer = ProjectSealer.new()
+	if os_name_provider.is_valid():
+		sealer.os_name_provider = os_name_provider
 	_active_sealer = sealer
 	var progress_cb: Callable = Callable(self, "_on_seal_progress_from_thread")
 	var cancel_cb: Callable = Callable(self, "is_cancel_requested")
@@ -687,9 +696,12 @@ func _show_success(result: Dictionary) -> void:
 
 	var tools_text: String = "No tools to copy" if formatted_tools.is_empty() else "Tools copied:\n  • " + "\n  • ".join(formatted_tools)
 
+	var archive_path: String = _extract_archive_path(result)
+	_last_sealed_archive = archive_path
+
 	if is_instance_valid(_output_label):
 		_output_label.text = "Archive: %s\nSize: %s\n\n%s" % [
-			result.get("sealed_zip", "").get_file(),
+			archive_path.get_file(),
 			size_text,
 			tools_text
 		]
@@ -715,7 +727,8 @@ func _show_success(result: Dictionary) -> void:
 
 	OgsLogger.info("seal_completed_success", {
 		"component": "sealer",
-		"zip_path": result.get("sealed_zip", ""),
+		"archive_name": archive_path.get_file(),
+		"local_path": archive_path,
 		"size_mb": result.get("project_size_mb", 0.0),
 		"tools_count": formatted_tools.size()
 	})
@@ -846,19 +859,19 @@ func _show_cancelled(_result: Dictionary = {}) -> void:
 		"component": "sealer"
 	})
 
-## Opens the folder containing the sealed zip.
+## Opens the folder containing the sealed archive (.zip or .tar.gz).
 func _on_open_folder_pressed() -> void:
-	## Opens Windows Explorer to the sealed folder.
-	if _last_sealed_zip.is_empty():
+	## Opens the host file manager to the sealed archive destination folder.
+	if _last_sealed_archive.is_empty():
 		OgsLogger.warn("open_folder_no_path", {"component": "sealer"})
 		return
 
-	var folder_path: String = _last_sealed_zip.get_base_dir()
+	var folder_path: String = _last_sealed_archive.get_base_dir()
 	if folder_path.is_empty() or not DirAccess.dir_exists_absolute(folder_path):
 		OgsLogger.warn("open_folder_invalid_path", {
 			"component": "sealer",
-			"zip_path": _last_sealed_zip,
-			"folder_path": folder_path
+			"archive_name": _last_sealed_archive.get_file(),
+			"local_path": folder_path
 		})
 		return
 
@@ -867,12 +880,28 @@ func _on_open_folder_pressed() -> void:
 		OgsLogger.warn("invalid_shell_open_path", {"component": "sealer", "absolute_path": folder_path})
 		return
 
-	OS.shell_show_in_file_manager(folder_path)
+	if shell_open_handler.is_valid():
+		shell_open_handler.call(folder_path)
+	else:
+		OS.shell_show_in_file_manager(folder_path)
 
 	OgsLogger.info("open_folder_pressed", {
 		"component": "sealer",
-		"folder_path": folder_path
+		"local_path": folder_path
 	})
+
+## Resolves host OS name via mockable seam or OS.get_name().
+func _get_host_os_name() -> String:
+	if os_name_provider.is_valid():
+		return String(os_name_provider.call())
+	return OS.get_name()
+
+## Extracts the sealed archive path from a ProjectSealer result dictionary.
+static func _extract_archive_path(result: Dictionary) -> String:
+	var archive_path: String = String(result.get("sealed_archive", ""))
+	if archive_path.is_empty():
+		archive_path = String(result.get("sealed_zip", ""))
+	return archive_path
 
 ## Resolves project name and tool list from ogs_stack.json or project directory.
 static func _resolve_project_name_and_tools(project_path: String) -> Dictionary:

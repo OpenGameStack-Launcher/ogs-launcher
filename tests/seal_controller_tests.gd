@@ -41,6 +41,21 @@ class DialogFreedSealController:
 			"tools_copied": ["godot v4.7.2"]
 		}
 
+class LinuxTarGzMockSealController:
+	extends SealController
+
+	var mock_archive_path: String = ""
+
+	func _threaded_seal_operation(_project_path: String) -> Dictionary:
+		## Simulates a completed Linux .tar.gz seal operation.
+		return {
+			"success": true,
+			"sealed_archive": mock_archive_path,
+			"sealed_zip": mock_archive_path,
+			"project_size_mb": 3.5,
+			"tools_copied": ["godot v4.7.2"]
+		}
+
 func run() -> Dictionary:
 	## Runs all SealController unit tests.
 	var results = {
@@ -68,6 +83,9 @@ func run() -> Dictionary:
 	_test_determinate_progress_zero_files_edge_case(results)
 	_test_determinate_progress_error_hides_progress_bar(results)
 	await _test_cancel_button_lifecycle_and_rollback(results)
+	_test_linux_confirmation_notice_copy(results)
+	_test_tar_gz_completion_display_and_open_folder(results)
+	await _test_linux_async_seal_emits_tar_gz_archive_path(results)
 
 	return results
 
@@ -543,6 +561,7 @@ func _test_confirmation_state_presentation_and_content(results: Dictionary) -> v
 	(Engine.get_main_loop() as SceneTree).root.add_child(dialog)
 
 	controller.setup(dialog, status_label, output_label, open_button, progress_bar)
+	controller.os_name_provider = func() -> String: return "Windows"
 
 	# Setup temporary project directory with ogs_stack.json
 	var test_proj_dir: String = "user://test_confirm_project_%d" % int(Time.get_unix_time_from_system() * 1000.0)
@@ -976,6 +995,157 @@ func _test_cancel_button_lifecycle_and_rollback(results: Dictionary) -> void:
 	ok_btn.pressed.emit()
 	_expect(dialog.visible == false, "Clicking Close should dismiss the dialog", results)
 
+	controller = null
+	dialog.free()
+
+## Test: Confirmation notice accurately describes .tar.gz on Linux and .zip on Windows.
+func _test_linux_confirmation_notice_copy(results: Dictionary) -> void:
+	var controller = SealControllerScript.new()
+	var dialog = AcceptDialog.new()
+	var status_label = Label.new()
+	var output_label = Label.new()
+	var open_button = Button.new()
+	var progress_bar = ProgressBar.new()
+
+	dialog.add_child(status_label)
+	dialog.add_child(progress_bar)
+	dialog.add_child(output_label)
+	dialog.add_child(open_button)
+	(Engine.get_main_loop() as SceneTree).root.add_child(dialog)
+
+	controller.setup(dialog, status_label, output_label, open_button, progress_bar)
+	controller.os_name_provider = func() -> String: return "Linux"
+
+	var test_proj_dir: String = "user://test_linux_confirm_%d" % int(Time.get_ticks_usec())
+	DirAccess.make_dir_recursive_absolute(test_proj_dir)
+	var stack_json_path: String = test_proj_dir.path_join("ogs_stack.json")
+	var f: FileAccess = FileAccess.open(stack_json_path, FileAccess.WRITE)
+	if f != null:
+		f.store_string('{"schema_version": 1, "stack_name": "UbuntuStack", "tools": [{"id": "git", "version": "2.56.0"}]}')
+		f.close()
+
+	controller.seal_for_delivery(test_proj_dir)
+	_expect(output_label.text.contains("standalone .tar.gz archive"), "Linux confirmation notice should mention standalone .tar.gz archive", results)
+	_expect(not output_label.text.contains(".zip archive"), "Linux confirmation notice should not mention .zip archive", results)
+
+	if FileAccess.file_exists(stack_json_path):
+		DirAccess.remove_absolute(stack_json_path)
+	if DirAccess.dir_exists_absolute(test_proj_dir):
+		DirAccess.remove_absolute(test_proj_dir)
+
+	controller = null
+	dialog.free()
+
+## Test: Completion display and open-folder handling support both .tar.gz and .zip archives.
+func _test_tar_gz_completion_display_and_open_folder(results: Dictionary) -> void:
+	var controller = SealControllerScript.new()
+	var dialog = AcceptDialog.new()
+	var status_label = Label.new()
+	var output_label = Label.new()
+	var open_button = Button.new()
+	var progress_bar = ProgressBar.new()
+
+	dialog.add_child(status_label)
+	dialog.add_child(progress_bar)
+	dialog.add_child(output_label)
+	dialog.add_child(open_button)
+	(Engine.get_main_loop() as SceneTree).root.add_child(dialog)
+
+	controller.setup(dialog, status_label, output_label, open_button, progress_bar)
+
+	var temp_dir: String = OS.get_user_data_dir().path_join("test_seal_open_%d" % int(Time.get_ticks_usec()))
+	DirAccess.make_dir_recursive_absolute(temp_dir)
+	var tar_path: String = temp_dir.path_join("MyGame_Sealed_2026-12-14.tar.gz")
+	var zip_path: String = temp_dir.path_join("MyGame_Sealed_2026-12-14.zip")
+
+	var opened_folders: Array[String] = []
+	controller.shell_open_handler = func(folder_path: String) -> void:
+		opened_folders.append(folder_path)
+
+	# 1. Verify .tar.gz completion via sealed_archive and open-folder navigation
+	controller._show_success({
+		"success": true,
+		"project_size_mb": 14.2,
+		"sealed_archive": tar_path,
+		"sealed_zip": tar_path,
+		"tools_copied": ["git v2.56.0", "godot v4.7.2"]
+	})
+	_expect(output_label.text.contains("Archive: MyGame_Sealed_2026-12-14.tar.gz"), "Completion view should display .tar.gz filename", results)
+	_expect(output_label.text.contains("Size: 14.2 MB"), "Completion view should display archive size", results)
+	_expect(output_label.text.contains("Git v2.56.0"), "Completion view should format Git tool name", results)
+	_expect(open_button.visible == true, "Open folder button should be visible for .tar.gz completion", results)
+
+	open_button.pressed.emit()
+	_expect(opened_folders.size() == 1 and opened_folders[0] == temp_dir, "Open folder should pass parent directory for .tar.gz", results)
+
+	# 2. Verify backward compatibility when only sealed_zip is provided
+	controller._show_success({
+		"success": true,
+		"project_size_mb": 8.0,
+		"sealed_zip": zip_path,
+		"tools_copied": ["godot v4.7.2"]
+	})
+	_expect(output_label.text.contains("Archive: MyGame_Sealed_2026-12-14.zip"), "Completion view should support legacy sealed_zip key", results)
+
+	open_button.pressed.emit()
+	_expect(opened_folders.size() == 2 and opened_folders[1] == temp_dir, "Open folder should pass parent directory for .zip", results)
+
+	# 3. Verify Linux Step 2 progress phase label formats cleanly
+	controller.update_progress("Step 2/2: Creating archive", 10, 20)
+	_expect(status_label.text.contains("Step 2/2: Creating archive (10 of 20 files)"), "StatusLabel should format Linux Step 2/2 progress", results)
+
+	DirAccess.remove_absolute(temp_dir)
+	controller = null
+	dialog.free()
+
+## Test: Async Linux sealing emits seal_completed with .tar.gz path and wires Open Folder cleanly.
+func _test_linux_async_seal_emits_tar_gz_archive_path(results: Dictionary) -> void:
+	var controller := LinuxTarGzMockSealController.new()
+	var dialog = AcceptDialog.new()
+	var status_label = Label.new()
+	var output_label = Label.new()
+	var open_button = Button.new()
+	var progress_bar = ProgressBar.new()
+
+	dialog.add_child(status_label)
+	dialog.add_child(progress_bar)
+	dialog.add_child(output_label)
+	dialog.add_child(open_button)
+	(Engine.get_main_loop() as SceneTree).root.add_child(dialog)
+
+	var temp_dir: String = OS.get_user_data_dir().path_join("test_seal_async_tar_%d" % int(Time.get_ticks_usec()))
+	DirAccess.make_dir_recursive_absolute(temp_dir)
+	var tar_path: String = temp_dir.path_join("LinuxApp_Sealed_2026-12-14.tar.gz")
+	controller.mock_archive_path = tar_path
+	controller.os_name_provider = func() -> String: return "Linux"
+
+	var opened_folders: Array[String] = []
+	controller.shell_open_handler = func(folder_path: String) -> void:
+		opened_folders.append(folder_path)
+
+	var emitted: Dictionary = {"called": false, "success": false, "archive_path": ""}
+	var on_completed: Callable = func(success: bool, archive_path: String) -> void:
+		emitted["called"] = true
+		emitted["success"] = success
+		emitted["archive_path"] = archive_path
+	controller.seal_completed.connect(on_completed)
+
+	controller.setup(dialog, status_label, output_label, open_button, progress_bar)
+	controller.seal_for_delivery("res://tests")
+	controller.confirm_seal()
+
+	var tree: SceneTree = Engine.get_main_loop() as SceneTree
+	var deadline: int = Time.get_ticks_msec() + 3000
+	while not bool(emitted["called"]) and Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+
+	_expect(bool(emitted["called"]) and bool(emitted["success"]), "Linux async seal should emit seal_completed(true, ...)", results)
+	_expect(String(emitted["archive_path"]) == tar_path, "seal_completed should emit the .tar.gz archive path", results)
+	_expect(output_label.text.contains("LinuxApp_Sealed_2026-12-14.tar.gz"), "UI should render emitted .tar.gz filename", results)
+	open_button.pressed.emit()
+	_expect(opened_folders.size() == 1 and opened_folders[0] == temp_dir, "Open folder after async Linux seal should open parent directory", results)
+
+	DirAccess.remove_absolute(temp_dir)
 	controller = null
 	dialog.free()
 
