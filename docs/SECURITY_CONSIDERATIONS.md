@@ -49,6 +49,16 @@ This document lists recurring security pitfalls and checks for contributors. Use
 - Defensive Directory Deletion Bounds: Guard all folder purges (on cancellation or failure) with `PathUtils.is_path_under_root(target_dir, dest_root)` to prevent accidental directory traversal or unintended deletions outside the configured projects directory.
 - Credential and Path Redaction: Never log user passwords, Personal Access Tokens, or raw filesystem home directories. Route all operational logging through `OgsLogger` which automatically redacts sensitive paths.
 
+## Tool Archive Extraction Hardening
+
+- Pre-Extraction Tarball Inspection: Before unpacking `.tar.gz`, `.tgz`, or `.tar.xz` archives via `/bin/tar`, `ToolExtractor.inspect_and_validate_tar_listing()` parses `/bin/tar -tvf` output and validates every entry before writing any files to `target_dir`.
+- Path Traversal and Entry Type Filtering: Rejects empty paths, leading `/` or `\` absolute paths, Windows drive colons (`:`), `..` traversal segments, and disallowed tar entry types (`b`, `c`, `p`, `s`, `D`; only regular files `-`, directories `d`, symlinks `l`, and hardlinks `h` are permitted).
+- Symlink and Hardlink Containment: Validates every tar symlink (`l`) and hardlink (`h`) target resolves within `target_dir` according to `PathUtils.is_path_under_root()`, including post-`--strip-components` bounds checks.
+- Ownership Normalization: Extracts validated tarballs with `--no-same-owner` so archive UID/GID metadata cannot alter file ownership in user-scoped Central Library directories.
+- Isolated `.AppImage` Staging: Copies `.AppImage` bundles into a unique `.ogs_appimage_staging_*` directory inside `target_dir` (guarded by `PathUtils.is_path_under_root()`), sets `0755` permissions on the staged binary, executes `--appimage-extract` inside the staging directory, validates `squashfs-root/` containment before flattening into `target_dir`, and runs symlink-safe recursive cleanup (`_remove_dir_recursive_no_symlink_follow()`) on success, failure, or cancellation.
+- Zip-Slip and Identifier Validation: Enforces `PathUtils.is_path_under_root()` and `_is_safe_zip_path()` for `.zip` archives and rejects path separators or `..` in `tool_id` and `version`.
+- Redacted Extraction Logging: Emits extraction lifecycle events through `OgsLogger` using redacted path keys (`local_path`, `system_path`) and non-identifying metadata (`tool_id`, `version`, `archive_format`, `file_count`).
+
 ## Testing Expectations
 
 - Add unit tests for validation, path handling, and offline guards.

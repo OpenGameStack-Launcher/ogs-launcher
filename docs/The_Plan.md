@@ -324,6 +324,12 @@ Granular, actionable items for the Tools/Projects page redesign:
     *   [x] `ToolsController._on_repository_fetched()` and `download_tool()` filter catalog cards and downloads to the active host platform without duplicate dual-OS entries
     *   [x] Shared `BaseHydrator` helpers (`extract_archive_suffix()`, `_get_staging_temp_dir()`, `_build_staged_archive_path()`, `_write_tool_metadata()`) preserve `.zip`, `.tar.gz`, `.tgz`, `.tar.xz`, and `.AppImage` suffixes (stripping URL queries/fragments) and ensure `ogs_metadata.json` parity across both `MirrorHydrator` and `RemoteMirrorHydrator`
     *   [x] Added comprehensive unit tests across `tests/mirror_repository_tests.gd`, `tests/tools_controller_tests.gd`, `tests/remote_mirror_hydrator_tests.gd`, and `tests/mirror_hydrator_tests.gd` (38 test suites passing, 2553 total tests with zero failures)
+*   [x] Native Linux Archive Extraction and Unix Permissions in ToolExtractor (Issue #192) - 100% Complete ✅
+    *   [x] Multi-format archive validation and dispatch in `ToolExtractor` (`.zip` on all platforms; `.tar.gz`, `.tgz`, `.tar.xz`, and `.AppImage` on Linux) with mockable `os_name_provider`, `custom_command_runner`, and `custom_permission_setter` seams
+    *   [x] Pre-extraction `/bin/tar -tvf` listing inspection (`parse_tar_listing_line()`, `inspect_and_validate_tar_listing()`) rejecting absolute paths, drive colons, `..` traversal segments, disallowed special entry types, and escaping symlinks/hardlinks via `PathUtils.is_path_under_root()`, plus single-root `--strip-components` detection and `--no-same-owner` extraction
+    *   [x] Install-time `.AppImage` unpacking via `--appimage-extract` inside isolated `.ogs_appimage_staging_*` directories under `target_dir`, flattening `squashfs-root/` so `AppRun` resides at `[LIBRARY_ROOT]/[tool_id]/[version]/AppRun` (`0755`) without runtime `libfuse2` on Ubuntu 26.04 LTS
+    *   [x] Automatic `0755` Unix executable permission restoration (`is_linux_executable_candidate()`) for Linux `.zip` extractions across `target_dir` and `target_dir/bin/`
+    *   [x] Added comprehensive unit tests in `tests/tool_extractor_tests.gd` (38 test suites passing, 2676 total tests with zero failures)
 
 **Progress Dialog Modularity:**
 *   [x] Refactor progress dialog to support:
@@ -657,6 +663,14 @@ Granular, actionable items for the Tools/Projects page redesign:
 - Centralized archive suffix extraction (`.zip`, `.tar.gz`, `.tgz`, `.tar.xz`, `.AppImage`), containment-checked staging paths, and `ogs_metadata.json` persistence in `BaseHydrator`, giving `MirrorHydrator` and `RemoteMirrorHydrator` full parity.
 - Synchronized `docs/MIRROR_SCHEMA.md`, `docs/FROZEN_STACKS.md`, `docs/TESTING.md`, and `docs/The_Plan.md`.
 - 38 test suites passing (2553 total tests) with zero failures.
+
+**Native Linux Archive Extraction and Unix Permissions in ToolExtractor (Issue #192, Dec 14, 2026):**
+- Expanded `ToolExtractor` (`scripts/library/tool_extractor.gd`) to validate and unpack `.tar.gz`, `.tgz`, `.tar.xz`, and `.AppImage` archives on Linux while preserving `.zip` extraction across all platforms and adding injectable `os_name_provider`, `custom_command_runner`, and `custom_permission_setter` testing seams.
+- Implemented pre-extraction `/bin/tar -tvf` inspection (`parse_tar_listing_line()`, `inspect_and_validate_tar_listing()`) rejecting unsafe paths, disallowed entry types (`b`, `c`, `p`, `s`), and escaping symlinks or hardlinks per `PathUtils.is_path_under_root()`, while computing `--strip-components` for single-root wrappers and passing `--no-same-owner`.
+- Implemented install-time `.AppImage` extraction via `--appimage-extract` inside isolated `.ogs_appimage_staging_*` directories under `target_dir`, flattening `squashfs-root/` directly into `[LIBRARY_ROOT]/[tool_id]/[version]/` (`AppRun` with `0755` permissions) without runtime `libfuse2` dependencies on Ubuntu 26.04 LTS, with symlink-safe cleanup on success, failure, and cancellation.
+- Added automatic Linux `.zip` executable permission restoration (`0755` via `is_linux_executable_candidate()`) across `target_dir` and `target_dir/bin/` without impacting Windows extraction.
+- Synchronized `docs/SECURITY_CONSIDERATIONS.md`, `docs/FROZEN_STACKS.md`, `docs/TESTING.md`, and `docs/The_Plan.md`.
+- 38 test suites passing (2676 total tests) with zero failures.
 
 **Next: Mid-Term Enhancements (Phase 3 - March-May 2026)**
 - Multi-select downloads and download queue management

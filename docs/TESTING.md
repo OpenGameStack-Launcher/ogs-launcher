@@ -29,7 +29,7 @@ godot --headless --script res://tests/test_runner.gd
 Expected output:
 ```
 TestRunner: Test library isolated to C:\Users\[user]\AppData\Local/OGS_TEST/Library
-tests passed: 2553
+tests passed: 2676
 tests failed: 0
 TestRunner: Cleaned up test library at C:\Users\[user]\AppData\Local/OGS_TEST/Library
 ```
@@ -84,7 +84,7 @@ The test runner will clean up this custom path after tests complete.
 
 Unit tests validate pure logic without instantiating UI nodes. These run quickly and focus on data validation, parsing, and business logic.
 
-**Current unit test suites (31 total, 38 suites across all categories, 2553 passing tests):**
+**Current unit test suites (31 total, 38 suites across all categories, 2676 passing tests):**
 
 - **[tests/stack_manifest_tests.gd](tests/stack_manifest_tests.gd)** - Validates `ogs_stack.json` loading, schema compliance, and error codes.
   - Valid manifests pass
@@ -169,13 +169,13 @@ Unit tests validate pure logic without instantiating UI nodes. These run quickly
   - Tool validation with integrity checks
   - Library summary generation
 
-- **[tests/tool_extractor_tests.gd](tests/tool_extractor_tests.gd)** — Validates tool archive extraction and library integration.
-  - Archive validation and structure checking
-  - Extraction to library with proper directory structure
-  - File count tracking during extraction
-  - Error handling for missing archives
-  - Parameter validation
-  - Nested archive structure handling
+- **[tests/tool_extractor_tests.gd](tests/tool_extractor_tests.gd)** - Validates multi-format tool archive extraction, security checks, and Unix permissions.
+  - Multi-format `validate_archive()` and `extract_to_library()` acceptance/rejection across mocked Windows, macOS, and Linux host OSes (`.zip`, `.tar.gz`, `.tgz`, `.tar.xz`, `.AppImage`, and unsupported formats)
+  - Tarball listing parsing (GNU and BSD formats, symlinks, hardlinks) and pre-extraction rejection of empty paths, absolute paths, drive colons, `..` traversal, disallowed entry types (`b`, `c`, `p`, `s`), and escaping symlinks/hardlinks
+  - Single-root wrapper detection (`--strip-components` calculation with and without trailing slashes or leading `./` prefixes)
+  - Mockable `/bin/tar` and `.AppImage` (`--appimage-extract`) command orchestration, progress callbacks, cooperative cancellation, staging flattening (`AppRun` `0755`), and staging cleanup on success/failure/cancellation
+  - Linux `.zip` `0755` executable permission restoration across `target_dir` and `target_dir/bin/` (with Windows no-op verification) and zip-slip regression coverage
+  - Error handling for missing archives, parameter traversal validation, and nested `.zip` archive structure handling
 
 - **[tests/project_environment_validator_tests.gd](tests/project_environment_validator_tests.gd)** - Validates project environment readiness for launching.
   - Environment validation against library state
