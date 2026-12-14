@@ -10,7 +10,19 @@ Every issue created in this repository must meet the following criteria:
 1. **Self-Contained & Actionable:** Provide all necessary context, architectural decisions, and acceptance criteria. A contributor should never have to guess design intent or search for unlinked resources.
 2. **Clear Boundaries:** Group requirements logically by affected components (e.g., Projects UI, Tools Controller, Library & Mirror Hydration, Manifest/Config Schemas, Network/Offline Enforcement, Automated Tests, Documentation).
 3. **Traceability:** Explicitly list any dependencies (`Depends on #<issue_number>`) and note which documentation files need to be synchronized as part of the implementation.
-4. **No Duplicates:** Always search open and closed issues (`gh issue list --state all`) before submitting a new issue.
+4. **No Duplicates:** Always search open and closed issues (`gh issue list --state all --limit 100`) before submitting a new issue.
+5. **Writing Style (No Em-Dashes or En-Dashes):** Never use em-dashes (U+2014) or en-dashes (U+2013, when used as parenthetical dashes) in issue titles, descriptions, comments, or documentation. Use commas, colons, parentheses, or separate sentences instead.
+
+> [!WARNING]
+> **GitHub CLI (`gh`) Token Scope Guardrail:** Never run a bare `gh issue view <id>` command without `--json`. Repository token configurations can trigger a `read:project` scope error for bare view commands. Always pass explicit `--json` fields:
+> ```bash
+> # Linux (Bash)
+> gh issue view <id> --json number,title,body,state,labels,assignees
+> ```
+> ```powershell
+> # Windows (PowerShell)
+> gh issue view <id> --json number,title,body,state,labels,assignees
+> ```
 
 ---
 
@@ -90,7 +102,7 @@ Before publishing an issue via GitHub:
 1. [ ] **Search Existing Issues:** Run `gh issue list --state all --limit 100` to confirm the issue does not already exist or duplicate past work.
 2. [ ] **Inspect Codebase:** Verify the exact file paths (`scripts/...`, `scenes/...`, `tests/...`), variable names, and current behavior in the code.
 3. [ ] **Clarify Design Choices:** Resolve any open design questions (e.g., offline fallback behavior, error codes, UI states) before publishing so the issue body contains firm decisions rather than open questions.
-4. [ ] **Air-Gap & Security Guardrails:** If the issue touches file paths, archive extraction, or network logic, include acceptance criteria requiring `OfflineEnforcer` / `SocketBlocker` compliance, path traversal (`../`) validation, and `OgsLogger` structured logging without leaking sensitive paths.
+4. [ ] **Air-Gap & Security Guardrails:** If the issue touches file paths, archive extraction, or network logic, include acceptance criteria requiring `OfflineEnforcer` / `SocketBlocker` compliance, path traversal (`../`) validation, and `OgsLogger` structured logging without leaking sensitive paths (`system_path`, `absolute_path`, and `local_path` context keys are automatically redacted by `OgsLogger`).
 5. [ ] **Include Documentation Acceptance Criteria:** Ensure the mandatory documentation coordination checklist is included per `docs/REVIEWING_AND_MERGING_PRS.md`.
 
 ---
@@ -101,7 +113,16 @@ Contributors and agents can create issues directly from the command line using t
 
 ### Option A: Using Predefined Templates
 You can invoke the repository issue templates directly with the `--template` flag:
+```bash
+# Linux (Bash)
+# Create a bug report using the bug_report.md template
+gh issue create --template "bug_report.md"
+
+# Create a feature request using the feature_request.md template
+gh issue create --template "feature_request.md" --title "UI - Add Search Filter to Tools Page"
+```
 ```powershell
+# Windows (PowerShell)
 # Create a bug report using the bug_report.md template
 gh issue create --template "bug_report.md"
 
@@ -110,10 +131,15 @@ gh issue create --template "feature_request.md" --title "UI - Add Search Filter 
 ```
 
 ### Option B: Scripted / Headless Creation (Recommended for Agents)
-When generating an issue programmatically, an `issue_creator` agent is spun up to create **exactly one** issue per run and is shut down immediately afterward (if multiple issues need to be logged, the orchestrator spawns a separate `issue_creator` agent sequentially for each individual issue). Write the formatted markdown body to a temporary file (`issue_body.md`), create the single issue with `--body-file`, and remove the temporary file right after:
+When generating an issue programmatically, an `issue_creator` agent is spun up to create **exactly one** issue per run and is shut down immediately afterward (if multiple issues need to be logged, the orchestrator spawns a separate `issue_creator` agent sequentially for each individual issue). Write the formatted markdown body to a temporary file (`issue_body.md`) using native file tools (`write_file`), create the single issue with `--body-file`, and remove the temporary file right after:
 
+```bash
+# Linux (Bash) - after writing issue_body.md with native file tools:
+gh issue create --title "<Prefix> - <Short Summary>" --body-file issue_body.md --label "<bug|enhancement>"
+rm -f issue_body.md
+```
 ```powershell
-# After writing issue_body.md with native file tools:
+# Windows (PowerShell) - after writing issue_body.md with native file tools:
 gh issue create --title "<Prefix> - <Short Summary>" --body-file issue_body.md --label "<bug|enhancement>"
 Remove-Item -Path issue_body.md -Force -ErrorAction SilentlyContinue
 ```

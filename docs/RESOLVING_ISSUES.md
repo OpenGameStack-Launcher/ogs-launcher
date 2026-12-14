@@ -5,8 +5,9 @@ This document establishes the official standards, Git worktree workflow, and cod
 ---
 
 ## 0. Operational Rules
-* **PowerShell Chaining:** When executing shell commands on Windows, NEVER use `&&` to chain commands together (it fails in Windows PowerShell 5.1). Instead, use `;` or execute commands sequentially in separate tool calls.
-* **File Generation Encoding:** Generating text files via PowerShell pipes (e.g., `>` or `Set-Content` without explicit UTF-8 encoding) often creates UTF-16 LE encoding errors or adds a UTF-8 BOM (Byte Order Mark). Godot will fail to parse `.tscn` or `.gd` files that contain a BOM (`Parse Error: Expected '['`). ALWAYS use your native agent file-writing and editing tools (`write_file` / `edit_file`) to generate or edit text, scene, or script files.
+* **Dual-OS Shell Syntax:** Detect and follow the active host OS and shell (`bash` on Ubuntu 26.04 LTS vs. `powershell` on Windows 11). On Windows PowerShell 5.1, NEVER use `&&` to chain commands together (use `;` or separate tool calls), never use POSIX commands (`grep`, `ls`, `cat`, `sed`), and never pass PowerShell parameters (such as `-ErrorAction SilentlyContinue`) to external CLI tools like `git` or `gh`. On Linux Bash, keep strict LF line endings on `*.sh` scripts.
+* **File Generation Encoding:** Generating text files via shell redirection (e.g., `>` or PowerShell `Set-Content` without explicit UTF-8 encoding) often creates UTF-16 LE encoding errors or adds a UTF-8 BOM (Byte Order Mark). Godot will fail to parse `.tscn` or `.gd` files that contain a BOM (`Parse Error: Expected '['`). ALWAYS use your native agent file-writing and editing tools (`write_file` / `edit_file`) to generate or edit text, scene, script, or markdown files.
+* **Writing Style (No Em-Dashes or En-Dashes):** Never use em-dashes (U+2014) or en-dashes (U+2013, when used as parenthetical dashes) in code comments, documentation, commit messages, or PR descriptions. Use commas, colons, parentheses, or separate sentences instead.
 * **Documentation Redundancy:** Before requesting the PR Reviewer to document a feature or testing steps, always verify whether the documentation already exists in `docs/The_Plan.md`, `docs/TESTING.md`, or `docs/MANUAL_TESTING.md`. Do not duplicate existing specification notes.
 
 ---
@@ -34,21 +35,36 @@ When tasked with resolving an issue, follow this triage procedure:
 
 ### 1. Inspect Open Issues
 List open issues via the GitHub CLI:
+```bash
+# Linux (Bash)
+gh issue list --state open --limit 50 --json number,title,labels,body
+```
 ```powershell
+# Windows (PowerShell)
 gh issue list --state open --limit 50 --json number,title,labels,body
 ```
 
 > [!WARNING]
 > **NEVER run a bare `gh issue view <id>` command.** Repository token configurations can trigger a `read:project` scope error for bare view commands. You must ALWAYS pass the `--json` flag:
 
+```bash
+# Linux (Bash)
+gh issue view <issue_number> --json number,title,body,state,labels,assignees
+```
 ```powershell
+# Windows (PowerShell)
 gh issue view <issue_number> --json number,title,body,state,labels,assignees
 ```
 
 ### 2. Dependency Checking (`Depends on #X`)
 * Read the issue description carefully.
 * If the issue header or body contains **`Depends on #<number>`**, check the status of the dependency:
+  ```bash
+  # Linux (Bash)
+  gh issue view <dependency_number> --json state
+  ```
   ```powershell
+  # Windows (PowerShell)
   gh issue view <dependency_number> --json state
   ```
 * If the dependency issue is still `OPEN`, **do not begin work on this issue**. Move to the next unblocked issue or report the blocker.
@@ -66,19 +82,34 @@ Unless instructed to work on a specific issue:
 All work must occur inside an isolated worktree under `.worktrees/` to keep the primary working tree clean.
 
 ### 1. Fetch Latest Remote Changes
+```bash
+# Linux (Bash)
+git fetch origin
+```
 ```powershell
+# Windows (PowerShell)
 git fetch origin
 ```
 
 ### 2. Create the Worktree
 Create a new branch based on `origin/main` inside `.worktrees/issue-<number>`:
-```powershell
+```bash
+# Linux (Bash)
 git worktree add .worktrees/issue-<number> -b fix/issue-<number>-<short-description> origin/main
 ```
-*(Use `feature/issue-<number>-<short-description>` for new features or enhancements, or `fix-issue-<number>` for simple bug fixes).*
+```powershell
+# Windows (PowerShell)
+git worktree add .worktrees/issue-<number> -b fix/issue-<number>-<short-description> origin/main
+```
+*(Use `feature/issue-<number>-<short-description>` for new features or enhancements, `docs/issue-<number>-<short-description>` for documentation issues, or `fix-issue-<number>` for simple bug fixes).*
 
 *Example:*
+```bash
+# Linux (Bash)
+git worktree add .worktrees/issue-42 -b fix/issue-42-editor-settings-isolation origin/main
+```
 ```powershell
+# Windows (PowerShell)
 git worktree add .worktrees/issue-42 -b fix/issue-42-editor-settings-isolation origin/main
 ```
 
@@ -160,17 +191,23 @@ Every feature, bug fix, or refactoring change must be backed by automated tests 
   * Scene tests that instantiate UI controls or scenes (`Label.new()`, `main_scene.instantiate()`, etc.) must call `.free()` (not `.queue_free()`) on all created root nodes before returning so no orphan nodes leak at process exit.
   * Any test or controller that spawns a `Thread` must join it (`wait_to_finish()`) during cleanup.
 * **Test Library Isolation:**
-  * `tests/test_runner.gd` automatically sets `OGS_LIBRARY_ROOT` to `%LOCALAPPDATA%\OGS_TEST\Library` and cleans it up on completion, ensuring production `%LOCALAPPDATA%\OGS\Library` is never touched.
+  * `tests/test_runner.gd` automatically sets `OGS_LIBRARY_ROOT` to an isolated test path (`~/.local/share/godot/app_userdata/.../OGS_TEST/Library` or `$XDG_DATA_HOME/...` on Linux via `OS.get_user_data_dir()`, and `%LOCALAPPDATA%\OGS_TEST\Library` on Windows) and cleans it up on completion, ensuring production libraries (`~/.config/ogs-launcher/library` on Linux, `%LOCALAPPDATA%\OGS\Library` on Windows) are never touched.
 
 ### Running Automated Tests
 From inside your worktree directory (`.worktrees/issue-<number>`), first run a headless editor import pass if you added new files or `class_name` declarations, then execute the test runner:
 
+```bash
+# Linux (Bash)
+godot --headless --editor --quit
+godot --headless -s res://tests/test_runner.gd
+```
 ```powershell
+# Windows (PowerShell)
 godot --headless --editor --quit
 godot --headless -s res://tests/test_runner.gd
 ```
 
-*(Note: `godot` in `PATH` invokes `C:\Program Files\Godot\Godot_v4.7.2-stable_win64\Godot_v4.7.2-stable_win64_console.exe`. Never pass `--check-only` without `-s <script.gd>`).*
+*(Note: Use `godot` in `PATH` on both Ubuntu 26.04 LTS and Windows 11. Never pass `--check-only` without `-s <script.gd>` or `--script <script.gd>`).*
 
 ### Verification Gate
 * **Zero Failures:** All existing and newly added tests must pass (`tests passed: X`, `tests failed: 0`, exit code `0`).
@@ -178,12 +215,14 @@ godot --headless -s res://tests/test_runner.gd
 
 ### Agentic Visual QA (MCP Bridge)
 If your issue involves UI layout, scenes (`main.tscn`, `scenes/*.tscn`), dialogs, icons, or visual polish, you must visually verify your changes using the MCP bridge before submitting the PR (see [`.agents/skills/mcp-visual-qa/SKILL.md`](../.agents/skills/mcp-visual-qa/SKILL.md)):
-1. Stop any lingering Godot instances: `Stop-Process -Name "Godot*" -Force -ErrorAction SilentlyContinue`.
-2. Start a fresh instance of the worktree application in the background: `godot --path .worktrees/issue-<number>`.
+1. Stop any lingering Godot instances:
+   - **Linux (Bash):** `pkill -f '[Gg]odot' || true`
+   - **Windows (PowerShell):** `Stop-Process -Name "Godot*" -Force -ErrorAction SilentlyContinue`
+2. Start a fresh instance of the worktree application in the background with `IsDaemon: true` (`godot --path .worktrees/issue-<number>`, or `xvfb-run -a godot --path .worktrees/issue-<number>` on headless Linux without an active display server).
 3. In debug mode, this automatically starts the `McpInteractionServer` AutoLoad (`res://autoloads/mcp_interaction_server.gd`) on `127.0.0.1:9090`.
-4. Run `python mcp_client.py ping`, `python mcp_client.py screenshot`, and `python mcp_client.py get_ui_elements` (or use the `godot-bridge` MCP server tools) to capture `screenshot.png` and inspect the live SceneTree and Control bounds.
+4. Run `python mcp_client.py ping`, `python mcp_client.py screenshot`, and `python mcp_client.py get_ui_elements` (or `python mcp_client.py eval` if unfocused clicks do not navigate, or the `godot-bridge` MCP server tools) to capture `screenshot.png` and inspect the live SceneTree and Control bounds.
 5. View `screenshot.png` with `read_file` to verify that the application is visually working right and has no clipping, overlap, or broken layout.
-6. **CRITICAL:** Once visual QA is complete, terminate the background Godot process (`Stop-Process -Name "Godot*" -Force -ErrorAction SilentlyContinue`) to close the window and release Windows file locks and port `9090`.
+6. **CRITICAL:** Once visual QA is complete, immediately terminate the background Godot daemon via `manage_task` (`kill`) plus `pkill -f '[Gg]odot' || true` (Linux Bash) or `Stop-Process -Name "Godot*" -Force -ErrorAction SilentlyContinue` (Windows PowerShell) to close the window and release port `9090` and any file locks, and remove temporary `screenshot*` files.
 
 ---
 
@@ -192,14 +231,25 @@ If your issue involves UI layout, scenes (`main.tscn`, `scenes/*.tscn`), dialogs
 Once the fix is implemented, tested, and committed with a clean working tree:
 
 ### 1. Push Feature Branch
+```bash
+# Linux (Bash)
+git push -u origin HEAD
+```
 ```powershell
+# Windows (PowerShell)
 git push -u origin HEAD
 ```
 
 ### 2. Create the Pull Request
-Submit the PR targeting `main` using the GitHub CLI. Write the PR description to a temporary file outside git tracking (or remove `pr_body.md` immediately after creating the PR) and pass `--body-file` to avoid PowerShell string-escaping issues:
+Submit the PR targeting `main` using the GitHub CLI. Write the PR description to a temporary file using native file tools (`write_file`), pass `--body-file`, and remove `pr_body.md` immediately after creating the PR:
 
+```bash
+# Linux (Bash)
+gh pr create --title "<type>: <concise description> (Resolves #<number>)" --body-file pr_body.md --base main
+rm -f pr_body.md
+```
 ```powershell
+# Windows (PowerShell)
 gh pr create --title "<type>: <concise description> (Resolves #<number>)" --body-file pr_body.md --base main
 Remove-Item -Path pr_body.md -Force -ErrorAction SilentlyContinue
 ```

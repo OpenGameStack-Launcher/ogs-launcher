@@ -17,33 +17,67 @@ This skill defines the standard procedure for launching OGS Launcher in the back
 
 ### 1. Ensure No Stale Godot Instance Holds Port 9090
 Before starting a visual QA session, stop any lingering Godot background instances so your new session runs the latest code and binds port `9090` cleanly:
+```bash
+# Linux (Bash)
+pkill -f '[Gg]odot' || true
+```
 ```powershell
+# Windows (PowerShell)
 Stop-Process -Name "Godot*" -Force -ErrorAction SilentlyContinue
 ```
 
 ### 2. Import Assets & Launch OGS Launcher in the Background
 First run a fast headless import pass if any new resources or scripts were added:
-```powershell
+```bash
+# Linux (Bash)
 godot --headless --editor --quit
+# Or against an active worktree:
+godot --headless --editor --quit --path .worktrees/issue-<number>
 ```
-*(Or against an active worktree: `godot --headless --editor --quit --path .worktrees/issue-<number>`).*
-
-Next, launch the windowed application in the background using `run_command` with `WaitMsBeforeAsync: 2000` (optionally setting `$env:OGS_LIBRARY_ROOT` if you want an isolated test library directory):
 ```powershell
-godot
+# Windows (PowerShell)
+godot --headless --editor --quit
+# Or against an active worktree:
+godot --headless --editor --quit --path .worktrees/issue-<number>
 ```
-*(Or against an active worktree: `godot --path .worktrees/issue-<number>`).*
+
+Next, launch the windowed application in the background using `run_command` with `IsDaemon: true` and `WaitMsBeforeAsync: 2000` (optionally setting `OGS_LIBRARY_ROOT` if you want an isolated test library directory):
+- **Linux (Ubuntu 26.04 LTS / Bash):**
+  - If an X11 (`DISPLAY`) or Wayland (`WAYLAND_DISPLAY`) desktop session is active, launch `godot` directly:
+    ```bash
+    # Active desktop session:
+    godot --path .worktrees/issue-<number>
+    # With isolated test library:
+    OGS_LIBRARY_ROOT=/tmp/ogs_qa_lib godot --path .worktrees/issue-<number>
+    ```
+  - On headless Linux environments without an active display server, wrap the launch with `xvfb-run -a` so Godot renders frames to a virtual framebuffer (Godot's `--headless` disables rendering and prevents `screenshot` capture):
+    ```bash
+    xvfb-run -a godot --path .worktrees/issue-<number>
+    ```
+- **Windows (PowerShell):**
+  ```powershell
+  # Standard launch (or omit --path when running from repo root):
+  godot --path .worktrees/issue-<number>
+  # With isolated test library:
+  $env:OGS_LIBRARY_ROOT = "C:\Temp\ogs_qa_lib"; godot --path .worktrees/issue-<number>
+  ```
 
 ### 3. Verify Bridge Readiness (`ping`)
 Check that `McpInteractionServer` is listening on `127.0.0.1:9090`:
+```bash
+# Linux (Bash)
+python3 mcp_client.py ping
+```
 ```powershell
+# Windows (PowerShell)
 python mcp_client.py ping
 ```
-If the launcher is still booting, wait a moment and retry `python mcp_client.py ping` until it returns `{"status": "ok"}`.
+*(Note: `python` also works if Python 3 is mapped to `python` in `PATH`.)*
+If the launcher is still booting, wait a moment and retry `ping` until it returns `{"status": "ok"}`.
 
 ### 4. Inspect UI, SceneTree, and Screenshots
 Use `mcp_client.py` (or the `godot-bridge` MCP server tools such as `game_screenshot`, `game_get_ui`, `game_get_scene_tree`, `game_click`, `game_eval`) to inspect and interact with the running application:
-```powershell
+```bash
 # Capture a screenshot to screenshot.png (and res://agent_screenshot.png)
 python mcp_client.py screenshot
 
@@ -70,14 +104,22 @@ python mcp_client.py wait 5
 # Check FPS, frame times, and orphan node counts
 python mcp_client.py get_performance
 
-# Execute runtime GDScript snippets
+# Execute runtime GDScript snippets (also useful if unfocused window clicks do not trigger navigation)
 python mcp_client.py eval "return get_viewport().get_visible_rect().size"
 ```
-After running `python mcp_client.py screenshot`, use the `read_file` tool on `screenshot.png` to visually inspect the rendered frame and confirm the application is visually working right (no text clipping, overlapping controls, broken icons, or misaligned dialogs).
+*(On Ubuntu 26.04 LTS, use `python3` if `python` is not symlinked in `PATH`.)*
+- **Unfocused Window Click Fallback:** If `mcp_client.py click <x> <y>` does not trigger button navigation or dialog actions on an unfocused desktop or `xvfb-run` window, use `python mcp_client.py eval` to invoke the controller navigation method or emit the target button's `pressed` signal directly before capturing `screenshot.png`.
+- After running `screenshot`, use the `read_file` tool on `screenshot.png` to visually inspect the rendered frame and confirm the application is visually working right (no text clipping, overlapping controls, broken icons, or misaligned dialogs).
 
-### 5. Mandatory Cleanup (Release Windows File Locks)
-**CRITICAL:** As soon as visual QA is complete, you **must** terminate the background Godot process so it releases port `9090` and unlocks `.godot/` and `.import/` files on Windows (otherwise `git worktree remove` or branch switches will fail), and remove temporary screenshots:
+### 5. Mandatory Cleanup (Release Port 9090 & File Locks)
+**CRITICAL:** As soon as visual QA is complete, you **must** immediately terminate the background daemon task via `manage_task` (`kill`) AND ensure no stray Godot process remains on the host so it releases port `9090` and unlocks `.godot/` and `.import/` files (otherwise `git worktree remove` or branch switches on Windows can fail), and remove temporary screenshots:
+```bash
+# Linux (Bash)
+pkill -f '[Gg]odot' || true
+rm -f screenshot* agent_screenshot*
+```
 ```powershell
+# Windows (PowerShell)
 Stop-Process -Name "Godot*" -Force -ErrorAction SilentlyContinue
 Get-ChildItem -Path screenshot*, agent_screenshot* -ErrorAction SilentlyContinue | Remove-Item -Force
 ```
