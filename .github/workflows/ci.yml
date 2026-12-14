@@ -129,3 +129,100 @@ jobs:
               throw "Expected CompanyName 'Open Game Stack' but found $($v.CompanyName)"
           }
           Write-Host "Smoke test validation passed." -ForegroundColor Green
+
+  test-and-package-smoke-linux:
+    name: Test & Package Smoke (Linux x64)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Cache Godot & Export Templates (Linux)
+        id: cache-godot-linux
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/tools/godot
+            ~/tools/templates
+          key: godot-4.7.2-stable-linux64-templates-v1
+
+      - name: Install Godot 4.7.2 and Linux Export Templates
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot_dir="$HOME/tools/godot"
+          templates_cache_dir="$HOME/tools/templates/4.7.2.stable"
+          template_target_dir="$HOME/.local/share/godot/export_templates/4.7.2.stable"
+
+          mkdir -p "$godot_dir" "$templates_cache_dir" "$template_target_dir"
+
+          godot_bin="$godot_dir/Godot_v4.7.2-stable_linux.x86_64"
+          if [[ ! -x "$godot_bin" ]]; then
+            echo "Downloading Godot 4.7.2 Stable (Linux x86_64)..."
+            godot_zip="${RUNNER_TEMP}/godot-linux.zip"
+            curl -fL "https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip" -o "$godot_zip"
+            unzip -o "$godot_zip" -d "$godot_dir"
+            rm -f "$godot_zip"
+            chmod +x "$godot_bin"
+          fi
+          ln -sf "$godot_bin" "$godot_dir/godot"
+
+          if [[ ! -f "$templates_cache_dir/linux_release.x86_64" || ! -f "$templates_cache_dir/linux_debug.x86_64" ]]; then
+            echo "Downloading Godot 4.7.2 export templates..."
+            tpz_path="${RUNNER_TEMP}/templates.tpz"
+            curl -fL "https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_export_templates.tpz" -o "$tpz_path"
+            unzip -o -j "$tpz_path" "templates/linux_debug.x86_64" "templates/linux_release.x86_64" -d "$templates_cache_dir"
+            rm -f "$tpz_path"
+          fi
+
+          chmod +x "$templates_cache_dir"/linux_*
+          cp -f "$templates_cache_dir"/linux_* "$template_target_dir/"
+          chmod +x "$template_target_dir"/linux_*
+
+          echo "$godot_dir" >> "$GITHUB_PATH"
+          echo "Godot 4.7.2 Linux and export templates configured successfully."
+
+      - name: Headless Editor Import Pass
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot --headless --editor --quit
+
+      - name: Run Automated Test Suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot --headless -s res://tests/test_runner.gd
+
+      - name: Execute Linux Packaging Smoke Check
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash ./scripts/release/build_release_package.sh --version 0.0.0-ci --skip-tests
+
+      - name: Verify Exported Linux Binary, Archive, and Checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          staging="artifacts/release/OGS-Launcher-linux-x86_64-0.0.0-ci"
+          bin="$staging/OGS-Launcher.x86_64"
+          pck="$staging/OGS-Launcher.pck"
+          readme="$staging/README.txt"
+          archive="artifacts/release/OGS-Launcher-linux-x86_64-0.0.0-ci.tar.gz"
+          sha="artifacts/release/OGS-Launcher-linux-x86_64-0.0.0-ci.tar.gz.sha256"
+
+          test -f "$bin"
+          test -x "$bin"
+          test -f "$pck"
+          test -f "$readme"
+          test -f "$archive"
+          test -f "$sha"
+
+          tar_listing="$(tar -tzvf "$archive")"
+          echo "$tar_listing"
+          echo "$tar_listing" | grep -Eq '^-rwx.+OGS-Launcher-linux-x86_64-0\.0\.0-ci/OGS-Launcher\.x86_64$'
+
+          (cd artifacts/release && sha256sum -c OGS-Launcher-linux-x86_64-0.0.0-ci.tar.gz.sha256)
+          echo "Linux smoke test validation passed."
