@@ -318,6 +318,12 @@ Granular, actionable items for the Tools/Projects page redesign:
     *   [x] Lifecycle management in ProjectsController.update_current_project_offline_settings(): toggling force_offline ON automatically copies stack tools from Central Library into `<project_dir>/ogs_tools/` using ProjectSealToolCopier.copy_tools_to_project(). Toggling force_offline OFF removes `<project_dir>/ogs_tools/`, returning the project to linked Central Library mode while strictly preserving developer files in tools/
     *   [x] ProjectEnvironmentValidator.validate_project() with use_project_tools == true recognizes local ogs_tools/ executables when path is omitted in ogs_stack.json
     *   [x] Added unit and scene tests in tests/tool_launcher_tests.gd, tests/project_environment_validator_tests.gd, and tests/projects_controller_scene_tests.gd (38 test suites passing, 2454 total tests with zero failures)
+*   [x] Dual-OS Mirror Platform Filtering and Archive Staging Parity (Issue #191) - 100% Complete ✅
+    *   [x] Optional `"platform"` schema validation (`tool_platform_invalid:<index>`) and host OS mapping (`MirrorRepository.map_os_name_to_platform_id()`, `get_current_platform_id()` -> `"win64"`, `"linux-x86_64"`, `"macos"`)
+    *   [x] Host-OS catalog filtering (`MirrorRepository.get_tools_for_platform()`) and precedence-aware lookups (`MirrorRepository.get_tool_entry()`) preserving schema v1 omitted-`"platform"` fallback
+    *   [x] `ToolsController._on_repository_fetched()` and `download_tool()` filter catalog cards and downloads to the active host platform without duplicate dual-OS entries
+    *   [x] Shared `BaseHydrator` helpers (`extract_archive_suffix()`, `_get_staging_temp_dir()`, `_build_staged_archive_path()`, `_write_tool_metadata()`) preserve `.zip`, `.tar.gz`, `.tgz`, `.tar.xz`, and `.AppImage` suffixes (stripping URL queries/fragments) and ensure `ogs_metadata.json` parity across both `MirrorHydrator` and `RemoteMirrorHydrator`
+    *   [x] Added comprehensive unit tests across `tests/mirror_repository_tests.gd`, `tests/tools_controller_tests.gd`, `tests/remote_mirror_hydrator_tests.gd`, and `tests/mirror_hydrator_tests.gd` (38 test suites passing, 2553 total tests with zero failures)
 
 **Progress Dialog Modularity:**
 *   [x] Refactor progress dialog to support:
@@ -644,6 +650,13 @@ Granular, actionable items for the Tools/Projects page redesign:
 - Updated test suites across `tests/tool_launcher_tests.gd`, `tests/seal_controller_tests.gd`, `tests/project_sealer_tests.gd`, `tests/project_sealer_test_helpers.gd`, `tests/remote_project_cloner_tests.gd`, and `tests/remote_project_dialog_tests.gd`.
 - Part 2 of 3 migration (Issue #180 complete; Part 3 covers remaining Documentation and Schema sweeps in Issue #181).
 - 38 test suites passing (2403 total tests) with zero failures.
+
+**Dual-OS Mirror Platform Filtering and Archive Staging Parity (Issue #191, Dec 14, 2026):**
+- Added optional `"platform"` validation (`tool_platform_invalid:<index>`), OS-to-platform mapping (`"Windows"` -> `"win64"`, `"Linux"` -> `"linux-x86_64"`, `"macOS"` -> `"macos"`), host-platform filtering (`get_tools_for_platform()`), and explicit-over-legacy precedence in `MirrorRepository`.
+- Updated `ToolsController._on_repository_fetched()` to filter `_available_tools` to the host platform, eliminating duplicate dual-OS tool cards.
+- Centralized archive suffix extraction (`.zip`, `.tar.gz`, `.tgz`, `.tar.xz`, `.AppImage`), containment-checked staging paths, and `ogs_metadata.json` persistence in `BaseHydrator`, giving `MirrorHydrator` and `RemoteMirrorHydrator` full parity.
+- Synchronized `docs/MIRROR_SCHEMA.md`, `docs/FROZEN_STACKS.md`, `docs/TESTING.md`, and `docs/The_Plan.md`.
+- 38 test suites passing (2553 total tests) with zero failures.
 
 **Next: Mid-Term Enhancements (Phase 3 - March-May 2026)**
 - Multi-select downloads and download queue management

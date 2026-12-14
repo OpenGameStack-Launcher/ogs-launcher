@@ -9,7 +9,8 @@ class_name MirrorRepository
 
 const OgsLogger = preload("res://scripts/logging/logger.gd")
 
-const CURRENT_SCHEMA_VERSION := 1
+const CURRENT_SCHEMA_VERSION: int = 1
+const DEFAULT_LEGACY_PLATFORM: String = "win64"
 
 var schema_version := 0
 var mirror_name := ""
@@ -63,18 +64,94 @@ func to_dict() -> Dictionary:
 		"tools": tools
 	}
 
-## Finds a tool entry by id and version.
+## Maps a Godot OS.get_name() string to the canonical OGS mirror platform identifier.
+## Parameters:
+## os_name (String): Operating system name returned by OS.get_name()
+## Returns:
+## String: Platform identifier ("win64", "linux-x86_64", "macos", or safe lowercase fallback)
+static func map_os_name_to_platform_id(os_name: String) -> String:
+	## Maps an OS name to its canonical mirror platform id.
+	match os_name:
+		"Windows":
+			return "win64"
+		"Linux":
+			return "linux-x86_64"
+		"macOS":
+			return "macos"
+		_:
+			var normalized: String = os_name.strip_edges().to_lower()
+			if not normalized.is_empty():
+				return normalized
+			return "unknown"
+
+## Returns the canonical OGS mirror platform identifier for the current host OS.
+## Returns:
+## String: Active host platform identifier
+static func get_current_platform_id() -> String:
+	## Resolves the platform id corresponding to the running host OS.
+	return map_os_name_to_platform_id(OS.get_name())
+
+## Returns repository tool entries matching the target platform.
+## Legacy entries omitting "platform" match DEFAULT_LEGACY_PLATFORM ("win64")
+## unless superseded by an explicit entry with the same id and version.
+## Parameters:
+## target_platform (String): Optional platform override (defaults to host OS)
+## Returns:
+## Array[Dictionary]: Filtered tool entries
+func get_tools_for_platform(target_platform: String = "") -> Array[Dictionary]:
+	## Filters repository tools to those matching the specified or current platform.
+	var resolved_platform: String = target_platform.strip_edges()
+	if resolved_platform.is_empty():
+		resolved_platform = get_current_platform_id()
+
+	var explicit_keys: Dictionary = {}
+	for entry: Dictionary in tools:
+		if entry.has("platform") and String(entry.get("platform", "")).strip_edges() == resolved_platform:
+			var tool_id: String = String(entry.get("id", ""))
+			var version: String = String(entry.get("version", ""))
+			if not explicit_keys.has(tool_id):
+				explicit_keys[tool_id] = {}
+			explicit_keys[tool_id][version] = true
+
+	var filtered: Array[Dictionary] = []
+	for entry: Dictionary in tools:
+		if entry.has("platform"):
+			if String(entry.get("platform", "")).strip_edges() == resolved_platform:
+				filtered.append(entry)
+		elif resolved_platform == DEFAULT_LEGACY_PLATFORM:
+			var tool_id: String = String(entry.get("id", ""))
+			var version: String = String(entry.get("version", ""))
+			var has_explicit: bool = explicit_keys.has(tool_id) and explicit_keys[tool_id].has(version)
+			if not has_explicit:
+				filtered.append(entry)
+
+	return filtered
+
+## Finds a tool entry by id, version, and platform.
+## Prefers an explicit platform match and falls back to legacy entries omitting "platform".
 ## Parameters:
 ## tool_id (String): Tool identifier
 ## version (String): Version string
+## target_platform (String): Optional platform override (defaults to host OS)
 ## Returns:
 ## Dictionary: Matching tool entry or empty dictionary if not found
-func get_tool_entry(tool_id: String, version: String) -> Dictionary:
-	## Returns a matching tool entry or an empty dictionary.
-	for entry in tools:
-		if String(entry.get("id", "")) == tool_id and String(entry.get("version", "")) == version:
-			return entry
-	return {}
+func get_tool_entry(tool_id: String, version: String, target_platform: String = "") -> Dictionary:
+	## Returns a matching tool entry for the target platform or an empty dictionary.
+	var resolved_platform: String = target_platform.strip_edges()
+	if resolved_platform.is_empty():
+		resolved_platform = get_current_platform_id()
+
+	var legacy_fallback: Dictionary = {}
+	for entry: Dictionary in tools:
+		if String(entry.get("id", "")) != tool_id or String(entry.get("version", "")) != version:
+			continue
+		if entry.has("platform"):
+			if String(entry.get("platform", "")).strip_edges() == resolved_platform:
+				return entry
+		elif legacy_fallback.is_empty():
+			legacy_fallback = entry
+
+	return legacy_fallback
 
 ## Validates a repository dictionary against the schema.
 ## Parameters:
@@ -148,6 +225,12 @@ static func _validate_tool_entry(tool_entry: Dictionary, index: int, found_error
 		var info_url_value = tool_entry["info_url"]
 		if typeof(info_url_value) != TYPE_STRING or String(info_url_value).strip_edges() == "":
 			found_errors.append("tool_info_url_invalid:%d" % index)
+
+	# platform is optional, but if present must be a non-empty string
+	if tool_entry.has("platform"):
+		var platform_value: Variant = tool_entry["platform"]
+		if typeof(platform_value) != TYPE_STRING or String(platform_value).strip_edges() == "":
+			found_errors.append("tool_platform_invalid:%d" % index)
 
 	var has_archive_path = tool_entry.has("archive_path")
 	var has_archive_url = tool_entry.has("archive_url")

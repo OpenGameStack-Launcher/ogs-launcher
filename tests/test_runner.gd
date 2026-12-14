@@ -65,6 +65,7 @@ func _run_tests_async() -> void:
 	load("res://scripts/library/library_hydrator.gd")
 	load("res://scripts/mirror/mirror_repository.gd")
 	load("res://scripts/mirror/mirror_path_resolver.gd")
+	load("res://scripts/mirror/base_hydrator.gd")
 	load("res://scripts/mirror/mirror_hydrator.gd")
 	load("res://scripts/mirror/remote_mirror_hydrator.gd")
 	load("res://scripts/onboarding/onboarding_wizard.gd")

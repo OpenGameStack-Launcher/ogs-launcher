@@ -19,6 +19,10 @@ func run() -> Dictionary:
 	_test_missing_category(results)
 	_test_valid_info_url(results)
 	_test_invalid_info_url(results)
+	_test_platform_validation(results)
+	_test_platform_id_mapping(results)
+	_test_get_tools_for_platform(results)
+	_test_get_tool_entry_platform_precedence(results)
 	return results
 
 func _expect(condition: bool, message: String, results: Dictionary) -> void:
@@ -155,3 +159,125 @@ func _test_invalid_info_url(results: Dictionary) -> void:
 	}
 	var errors = MirrorRepositoryScript.validate_data(data)
 	_expect(errors.has("tool_info_url_invalid:0"), "should flag empty info_url", results)
+
+func _test_platform_validation(results: Dictionary) -> void:
+	## Optional platform field should validate as a non-empty string when present.
+	var sha: String = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	var valid_data: Dictionary = {
+		"schema_version": 1,
+		"mirror_name": "OGS Dual-OS",
+		"tools": [
+			{"id": "godot", "version": "4.7.2", "platform": "win64", "archive_url": "https://example.com/godot-win64.zip", "executable_path": "godot.exe", "sha256": sha},
+			{"id": "godot", "version": "4.7.2", "platform": "linux-x86_64", "archive_url": "https://example.com/godot-linux.tar.gz", "executable_path": "godot.x86_64", "sha256": sha},
+			{"id": "blender", "version": "4.5.7", "archive_path": "tools/blender/4.5.7/blender.zip", "executable_path": "blender.exe", "sha256": sha}
+		]
+	}
+	var valid_repo: MirrorRepository = MirrorRepositoryScript.from_dict(valid_data)
+	_expect(valid_repo.is_valid(), "valid platform and omitted platform entries should pass validation", results)
+
+	var invalid_empty: Dictionary = {
+		"schema_version": 1,
+		"mirror_name": "OGS",
+		"tools": [
+			{"id": "godot", "version": "4.7.2", "platform": "", "archive_path": "tools/godot/godot.zip", "executable_path": "godot.exe", "sha256": sha},
+			{"id": "blender", "version": "4.5.7", "platform": "   ", "archive_path": "tools/blender/blender.zip", "executable_path": "blender.exe", "sha256": sha},
+			{"id": "krita", "version": "5.3.3", "platform": 42, "archive_path": "tools/krita/krita.zip", "executable_path": "krita.exe", "sha256": sha}
+		]
+	}
+	var errors: Array[String] = MirrorRepositoryScript.validate_data(invalid_empty)
+	_expect(errors.has("tool_platform_invalid:0"), "should flag empty string platform at index 0", results)
+	_expect(errors.has("tool_platform_invalid:1"), "should flag whitespace platform at index 1", results)
+	_expect(errors.has("tool_platform_invalid:2"), "should flag non-string platform at index 2", results)
+
+func _test_platform_id_mapping(results: Dictionary) -> void:
+	## Verifies OS.get_name() mapping and safe fallback for unrecognized OS names.
+	_expect(MirrorRepositoryScript.map_os_name_to_platform_id("Windows") == "win64", "Windows should map to win64", results)
+	_expect(MirrorRepositoryScript.map_os_name_to_platform_id("Linux") == "linux-x86_64", "Linux should map to linux-x86_64", results)
+	_expect(MirrorRepositoryScript.map_os_name_to_platform_id("macOS") == "macos", "macOS should map to macos", results)
+	_expect(MirrorRepositoryScript.map_os_name_to_platform_id("FreeBSD") == "freebsd", "unrecognized OS should safely map to lowercase name", results)
+	_expect(MirrorRepositoryScript.map_os_name_to_platform_id("") == "unknown", "empty OS name should map safely to unknown", results)
+
+	var current_id: String = MirrorRepositoryScript.get_current_platform_id()
+	_expect(not current_id.is_empty(), "get_current_platform_id should return non-empty string", results)
+	if OS.get_name() == "Windows":
+		_expect(current_id == "win64", "Windows host should resolve get_current_platform_id to win64", results)
+	elif OS.get_name() == "Linux":
+		_expect(current_id == "linux-x86_64", "Linux host should resolve get_current_platform_id to linux-x86_64", results)
+	elif OS.get_name() == "macOS":
+		_expect(current_id == "macos", "macOS host should resolve get_current_platform_id to macos", results)
+
+func _test_get_tools_for_platform(results: Dictionary) -> void:
+	## Verifies get_tools_for_platform filters dual-OS catalogs cleanly and handles legacy entries.
+	var sha: String = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	var data: Dictionary = {
+		"schema_version": 1,
+		"mirror_name": "OGS Dual-OS",
+		"tools": [
+			{"id": "godot", "version": "4.7.2", "platform": "win64", "archive_url": "https://example.com/godot-win64.zip", "executable_path": "Godot.exe", "sha256": sha},
+			{"id": "godot", "version": "4.7.2", "platform": "linux-x86_64", "archive_url": "https://example.com/godot-linux.tar.gz", "executable_path": "Godot.x86_64", "sha256": sha},
+			{"id": "blender", "version": "5.2", "platform": "win64", "archive_url": "https://example.com/blender-win64.zip", "executable_path": "blender.exe", "sha256": sha},
+			{"id": "blender", "version": "5.2", "platform": "linux-x86_64", "archive_url": "https://example.com/blender-linux.tar.xz", "executable_path": "blender", "sha256": sha},
+			{"id": "audacity", "version": "3.7.7", "archive_url": "https://example.com/audacity-legacy.zip", "executable_path": "audacity.exe", "sha256": sha},
+			{"id": "godot", "version": "4.3", "archive_url": "https://example.com/godot43-legacy.zip", "executable_path": "godot43-legacy.exe", "sha256": sha},
+			{"id": "godot", "version": "4.3", "platform": "win64", "archive_url": "https://example.com/godot43-win64.zip", "executable_path": "godot43-win64.exe", "sha256": sha}
+		]
+	}
+	var repo: MirrorRepository = MirrorRepositoryScript.from_dict(data)
+	_expect(repo.is_valid(), "dual-OS repo should pass validation", results)
+
+	var win_tools: Array[Dictionary] = repo.get_tools_for_platform("win64")
+	_expect(win_tools.size() == 4, "win64 filter should return 4 tools (explicit win64 + non-overridden legacy)", results)
+	var saw_legacy_godot43: bool = false
+	var saw_explicit_godot43: bool = false
+	for entry: Dictionary in win_tools:
+		if String(entry.get("id", "")) == "godot" and String(entry.get("version", "")) == "4.3":
+			if entry.has("platform"):
+				saw_explicit_godot43 = true
+			else:
+				saw_legacy_godot43 = true
+		_expect(String(entry.get("platform", "win64")) == "win64", "win64 filter must not return non-win64 entries", results)
+	_expect(saw_explicit_godot43 and not saw_legacy_godot43, "explicit win64 entry should supersede legacy entry for same id+version", results)
+
+	var linux_tools: Array[Dictionary] = repo.get_tools_for_platform("linux-x86_64")
+	_expect(linux_tools.size() == 2, "linux-x86_64 filter should return only the 2 linux entries", results)
+	for entry: Dictionary in linux_tools:
+		_expect(String(entry.get("platform", "")) == "linux-x86_64", "linux filter must only return linux-x86_64 entries", results)
+
+	var host_tools: Array[Dictionary] = repo.get_tools_for_platform()
+	var expected_host_tools: Array[Dictionary] = repo.get_tools_for_platform(MirrorRepositoryScript.get_current_platform_id())
+	_expect(host_tools.size() == expected_host_tools.size(), "default get_tools_for_platform should match get_current_platform_id()", results)
+
+func _test_get_tool_entry_platform_precedence(results: Dictionary) -> void:
+	## Verifies explicit platform preference and backward-compatible legacy fallback in get_tool_entry.
+	var sha: String = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	var data: Dictionary = {
+		"schema_version": 1,
+		"mirror_name": "OGS Precedence Test",
+		"tools": [
+			{"id": "godot", "version": "4.3", "archive_url": "https://example.com/godot43-legacy.zip", "executable_path": "legacy.exe", "sha256": sha},
+			{"id": "godot", "version": "4.3", "platform": "linux-x86_64", "archive_url": "https://example.com/godot43-linux.tar.gz", "executable_path": "godot.x86_64", "sha256": sha},
+			{"id": "godot", "version": "4.3", "platform": "win64", "archive_url": "https://example.com/godot43-win64.zip", "executable_path": "godot_win64.exe", "sha256": sha},
+			{"id": "blender", "version": "4.5.7", "archive_path": "tools/blender/blender.zip", "executable_path": "blender.exe", "sha256": sha},
+			{"id": "vscodium", "version": "1.143.17232", "platform": "win64", "archive_url": "https://example.com/vscodium-win64.zip", "executable_path": "VSCodium.exe", "sha256": sha}
+		]
+	}
+	var repo: MirrorRepository = MirrorRepositoryScript.from_dict(data)
+	_expect(repo.is_valid(), "precedence repo should be valid", results)
+
+	var win_godot: Dictionary = repo.get_tool_entry("godot", "4.3", "win64")
+	_expect(String(win_godot.get("executable_path", "")) == "godot_win64.exe", "win64 lookup should prefer explicit win64 entry over earlier legacy entry", results)
+
+	var linux_godot: Dictionary = repo.get_tool_entry("godot", "4.3", "linux-x86_64")
+	_expect(String(linux_godot.get("executable_path", "")) == "godot.x86_64", "linux lookup should prefer explicit linux entry over earlier legacy entry", results)
+
+	var legacy_win_blender: Dictionary = repo.get_tool_entry("blender", "4.5.7", "win64")
+	_expect(String(legacy_win_blender.get("executable_path", "")) == "blender.exe", "omitted platform entry should match win64", results)
+
+	var legacy_linux_blender: Dictionary = repo.get_tool_entry("blender", "4.5.7", "linux-x86_64")
+	_expect(String(legacy_linux_blender.get("executable_path", "")) == "blender.exe", "omitted platform entry should act as fallback when no explicit entry exists", results)
+
+	var win_only_on_linux: Dictionary = repo.get_tool_entry("vscodium", "1.143.17232", "linux-x86_64")
+	_expect(win_only_on_linux.is_empty(), "explicit win64-only entry must not match linux-x86_64", results)
+
+	var macos_godot: Dictionary = repo.get_tool_entry("godot", "4.3", "macos")
+	_expect(String(macos_godot.get("executable_path", "")) == "legacy.exe", "unmatched platform falls back only to legacy entry when present", results)

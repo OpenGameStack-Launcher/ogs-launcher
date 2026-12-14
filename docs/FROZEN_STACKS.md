@@ -43,11 +43,13 @@ In Frozen Stacks v3.0, code editing and version control tools operate with speci
 
 ## How It Works
 
-1. **Discovery:** The Launcher fetches `repository.json` from the remote URL on startup (with offline fallback).
-2. **Hydration:** When a user downloads a tool, the Launcher:
-   - Downloads the archive from the GitHub Release URL specified in the manifest
+1. **Discovery & Host-OS Filtering:** The Launcher fetches `repository.json` from the remote URL on startup (with offline fallback) and filters entries via `MirrorRepository.get_tools_for_platform()` (`win64` on Windows, `linux-x86_64` on Linux, `macos` on macOS). Users only see tool cards matching their active host OS without duplicate entries across Dual-OS manifests.
+2. **Hydration:** When a user downloads a tool (or hydrates from a local air-gapped mirror), the Launcher:
+   - Resolves the matching host-platform entry via `MirrorRepository.get_tool_entry()` (preferring explicit `platform` matches while preserving schema v1 legacy fallback)
+   - Stages the archive preserving its real suffix (`.zip`, `.tar.gz`, `.tgz`, `.tar.xz`, or `.AppImage`)
    - Verifies the SHA-256 hash matches the manifest entry
-   - Extracts the tool to the Central Library (`%LOCALAPPDATA%/OGS/Library/[tool_id]/[version]/`)
+   - Extracts the tool to the Central Library (`%LOCALAPPDATA%/OGS/Library/[tool_id]/[version]/` on Windows, `~/.config/ogs-launcher/library/[tool_id]/[version]/` on Linux/macOS)
+   - Writes `ogs_metadata.json` (`{"executable_path": ...}`) into the extracted tool directory across both local mirror (`MirrorHydrator`) and remote repository (`RemoteMirrorHydrator`) hydration for portable executable resolution
 3. **Project Usage:** Projects reference these tools via their `ogs_stack.json` manifests, creating a "frozen stack" for that specific project.
 
 ## Maintenance Notes
@@ -62,4 +64,4 @@ In Frozen Stacks v3.0, code editing and version control tools operate with speci
 - [MIRROR_SCHEMA.md](MIRROR_SCHEMA.md) - Schema documentation for `repository.json`
 - [Design_Doc.md](Design_Doc.md#terminology--architecture) - Full architecture explanation
 
-Last updated: October 30, 2026
+Last updated: December 14, 2026

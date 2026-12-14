@@ -29,7 +29,7 @@ godot --headless --script res://tests/test_runner.gd
 Expected output:
 ```
 TestRunner: Test library isolated to C:\Users\[user]\AppData\Local/OGS_TEST/Library
-tests passed: 2454
+tests passed: 2553
 tests failed: 0
 TestRunner: Cleaned up test library at C:\Users\[user]\AppData\Local/OGS_TEST/Library
 ```
@@ -84,7 +84,7 @@ The test runner will clean up this custom path after tests complete.
 
 Unit tests validate pure logic without instantiating UI nodes. These run quickly and focus on data validation, parsing, and business logic.
 
-**Current unit test suites (31 total, 38 suites across all categories, 2454 passing tests):**
+**Current unit test suites (31 total, 38 suites across all categories, 2553 passing tests):**
 
 - **[tests/stack_manifest_tests.gd](tests/stack_manifest_tests.gd)** - Validates `ogs_stack.json` loading, schema compliance, and error codes.
   - Valid manifests pass
@@ -218,12 +218,16 @@ Unit tests validate pure logic without instantiating UI nodes. These run quickly
   - Preservation of developer-authored tools/ directories and custom automation scripts (e.g. tools/build_helper.py) untouched during rollback
   - Clean deletion of newly copied tool directories, partial zip archives, and transient offline configurations
 
-- **[tests/mirror_repository_tests.gd](tests/mirror_repository_tests.gd)** — Validates local mirror repository.json loading and schema.
+- **[tests/mirror_repository_tests.gd](tests/mirror_repository_tests.gd)** - Validates local and remote `repository.json` loading, schema compliance, and platform filtering.
   - Valid manifests load correctly
   - Schema version enforcement (must be 1)
   - Mirror name validation (required, non-empty)
   - Tools array validation (required, non-empty)
   - Tool entry validation (id, version, archive_path or archive_url required)
+  - Optional `platform` field validation (`tool_platform_invalid:<index>` when empty or non-string)
+  - Host OS mapping via `map_os_name_to_platform_id()` and `get_current_platform_id()` (`win64`, `linux-x86_64`, `macos`, lowercase/unknown fallback)
+  - Platform-filtered catalog queries via `get_tools_for_platform()` (explicit platform override of legacy omitted-`platform` entries on `win64`)
+  - Explicit vs legacy fallback precedence in `get_tool_entry()` preserving backward compatibility for schema v1 single-OS manifests
   - SHA-256 checksum required and format validation (64 lowercase hex chars)
   - Tool size validation (positive integer)
   - Error code generation for invalid schemas
@@ -235,8 +239,12 @@ Unit tests validate pure logic without instantiating UI nodes. These run quickly
   - Archive path resolution and validation
   - Security: prevents directory traversal attacks
 
-- **[tests/mirror_hydrator_tests.gd](tests/mirror_hydrator_tests.gd)** — Validates offline mirror tool installation.
+- **[tests/mirror_hydrator_tests.gd](tests/mirror_hydrator_tests.gd)** - Validates offline mirror tool installation.
   - Mirror repository loading and validation
+  - Dual-OS local mirror hydration selecting host-platform entries and rejecting non-host tools
+  - Legacy schema v1 fallback hydration when `platform` is omitted
+  - Multi-extension archive staging preservation (`.zip`, `.tar.gz`, `.tgz`, `.tar.xz`, `.AppImage`) via `BaseHydrator` helpers
+  - `ogs_metadata.json` (`{"executable_path": ...}`) creation in installed tool directory on local mirror install
   - Archive existence checking
   - SHA-256 hash verification
   - ZIP extraction with safe path handling
@@ -249,6 +257,9 @@ Unit tests validate pure logic without instantiating UI nodes. These run quickly
   - Invalid repository JSON fails validation
   - Missing archive file reports failures
   - Loopback HTTP integration test validates remote download to file, SHA-256 verification, library extraction, and progress reporting
+  - Shared `BaseHydrator.extract_archive_suffix()` parsing across `.zip`, `.tar.gz`, `.tgz`, `.tar.xz`, `.AppImage` (case-insensitive, query/fragment stripping, `.zip` default fallback)
+  - Host-platform entry selection and `ogs_metadata.json` creation from dual-OS remote repositories
+  - Multi-extension staging preservation across loopback HTTP downloads with query/fragment URLs
 
 - **[tests/progress_controller_tests.gd](tests/progress_controller_tests.gd)** - Validates download and installation progress tracking and UI updates.
   - Inline progress registration and tracking state
@@ -275,6 +286,8 @@ Unit tests validate pure logic without instantiating UI nodes. These run quickly
   - Tool deduplication and installed flag preservation when present in both catalog and local library
   - Lifecycle cleanup and cancellation of active in-flight `HTTPRequest` nodes
   - Successful repository fetch updating `_is_online = true` and emitting `connectivity_checked` signal
+  - Dual-OS `repository.json` host-platform filtering in `_on_repository_fetched()` and `get_categorized_tools()` without duplicate cards
+  - Host-platform resolution and non-host tool rejection in `download_tool()`
 
 - **[tests/onboarding_wizard_tests.gd](tests/onboarding_wizard_tests.gd)** - Validates first-run detection behavior, dialog layout, and brand visuals for onboarding wizard.
   - Returns false when library has visible entries
@@ -720,4 +733,4 @@ Target coverage for all new features:
 
 ---
 
-Last updated: **November 1, 2026**
+Last updated: **December 14, 2026**
