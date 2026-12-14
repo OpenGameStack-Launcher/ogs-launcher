@@ -170,9 +170,135 @@ jobs:
             artifacts/release/OGS-Launcher-win64-${{ inputs.version }}.zip.sha256
           if-no-files-found: error
 
+  build-linux64:
+    name: Build & Verify Linux Package
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+          fetch-depth: 0
+
+      - name: Validate Version Input
+        shell: bash
+        env:
+          RAW_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          version="$(printf '%s' "$RAW_VERSION" | xargs)"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid version format '$version'. Version must follow strict semantic format X.Y.Z without 'v' prefix or '-alpha' suffix." >&2
+            exit 1
+          fi
+          git fetch --tags origin
+          existing="$(git tag -l "v$version")"
+          if [[ -n "$existing" ]]; then
+            echo "Git tag 'v$version' already exists on remote. Cannot publish duplicate release." >&2
+            exit 1
+          fi
+          echo "Version '$version' validated successfully."
+
+      - name: Cache Godot & Export Templates (Linux)
+        id: cache-godot-linux
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/tools/godot
+            ~/tools/templates
+          key: godot-4.7.2-stable-linux64-templates-v1
+
+      - name: Install Godot 4.7.2 and Linux Export Templates
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot_dir="$HOME/tools/godot"
+          templates_cache_dir="$HOME/tools/templates/4.7.2.stable"
+          template_target_dir="$HOME/.local/share/godot/export_templates/4.7.2.stable"
+
+          mkdir -p "$godot_dir" "$templates_cache_dir" "$template_target_dir"
+
+          godot_bin="$godot_dir/Godot_v4.7.2-stable_linux.x86_64"
+          if [[ ! -x "$godot_bin" ]]; then
+            echo "Downloading Godot 4.7.2 Stable (Linux x86_64)..."
+            godot_zip="${RUNNER_TEMP}/godot-linux.zip"
+            curl -fL "https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip" -o "$godot_zip"
+            unzip -o "$godot_zip" -d "$godot_dir"
+            rm -f "$godot_zip"
+            chmod +x "$godot_bin"
+          fi
+          ln -sf "$godot_bin" "$godot_dir/godot"
+
+          if [[ ! -f "$templates_cache_dir/linux_release.x86_64" || ! -f "$templates_cache_dir/linux_debug.x86_64" ]]; then
+            echo "Downloading Godot 4.7.2 export templates..."
+            tpz_path="${RUNNER_TEMP}/templates.tpz"
+            curl -fL "https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_export_templates.tpz" -o "$tpz_path"
+            unzip -o -j "$tpz_path" "templates/linux_debug.x86_64" "templates/linux_release.x86_64" -d "$templates_cache_dir"
+            rm -f "$tpz_path"
+          fi
+
+          chmod +x "$templates_cache_dir"/linux_*
+          cp -f "$templates_cache_dir"/linux_* "$template_target_dir/"
+          chmod +x "$template_target_dir"/linux_*
+
+          echo "$godot_dir" >> "$GITHUB_PATH"
+          echo "Godot 4.7.2 Linux and export templates configured successfully."
+
+      - name: Headless Editor Import Pass
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot --headless --editor --quit
+
+      - name: Build & Package Linux Release
+        shell: bash
+        env:
+          RAW_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          version="$(printf '%s' "$RAW_VERSION" | xargs)"
+          bash ./scripts/release/build_release_package.sh --version "$version"
+
+      - name: Verify Executable Permissions and Package Integrity
+        shell: bash
+        env:
+          RAW_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          version="$(printf '%s' "$RAW_VERSION" | xargs)"
+          staging="artifacts/release/OGS-Launcher-linux-x86_64-$version"
+          bin="$staging/OGS-Launcher.x86_64"
+          pck="$staging/OGS-Launcher.pck"
+          readme="$staging/README.txt"
+          tarball="artifacts/release/OGS-Launcher-linux-x86_64-$version.tar.gz"
+          sha="artifacts/release/OGS-Launcher-linux-x86_64-$version.tar.gz.sha256"
+
+          test -f "$bin"
+          test -x "$bin"
+          test -f "$pck"
+          test -f "$readme"
+          test -f "$tarball"
+          test -f "$sha"
+
+          tar_listing="$(tar -tzvf "$tarball")"
+          echo "$tar_listing"
+          echo "$tar_listing" | grep -F "OGS-Launcher-linux-x86_64-${version}/OGS-Launcher.x86_64" | grep -Eq '^-rwx'
+
+          (cd artifacts/release && sha256sum -c "OGS-Launcher-linux-x86_64-$version.tar.gz.sha256")
+          echo "Linux build verification passed."
+
+      - name: Upload Release Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-artifacts-linux64
+          path: |
+            artifacts/release/OGS-Launcher-linux-x86_64-${{ inputs.version }}.tar.gz
+            artifacts/release/OGS-Launcher-linux-x86_64-${{ inputs.version }}.tar.gz.sha256
+          if-no-files-found: error
+
   publish-release:
     name: Publish GitHub Release
-    needs: build-win64
+    needs: [build-win64, build-linux64]
     runs-on: windows-latest
     permissions:
       contents: write
@@ -182,10 +308,16 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Download Release Artifacts
+      - name: Download Windows Release Artifacts
         uses: actions/download-artifact@v4
         with:
           name: release-artifacts-win64
+          path: artifacts/release
+
+      - name: Download Linux Release Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-artifacts-linux64
           path: artifacts/release
 
       - name: Create and Push Git Tag
@@ -204,16 +336,21 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $version = "${{ inputs.version }}".Trim()
-          $zipPath = "artifacts/release/OGS-Launcher-win64-$version.zip"
-          $shaPath = "artifacts/release/OGS-Launcher-win64-$version.zip.sha256"
+          $winZipPath = "artifacts/release/OGS-Launcher-win64-$version.zip"
+          $winShaPath = "artifacts/release/OGS-Launcher-win64-$version.zip.sha256"
+          $linuxTarPath = "artifacts/release/OGS-Launcher-linux-x86_64-$version.tar.gz"
+          $linuxShaPath = "artifacts/release/OGS-Launcher-linux-x86_64-$version.tar.gz.sha256"
 
-          if (-not (Test-Path $zipPath)) { throw "Artifact not found: $zipPath" }
-          if (-not (Test-Path $shaPath)) { throw "Artifact not found: $shaPath" }
+          if (-not (Test-Path $winZipPath)) { throw "Artifact not found: $winZipPath" }
+          if (-not (Test-Path $winShaPath)) { throw "Artifact not found: $winShaPath" }
+          if (-not (Test-Path $linuxTarPath)) { throw "Artifact not found: $linuxTarPath" }
+          if (-not (Test-Path $linuxShaPath)) { throw "Artifact not found: $linuxShaPath" }
 
-          $shaContent = (Get-Content -Path $shaPath -Raw).Trim()
-          $notesHeader = "### SHA-256 Checksum`n`n``````n$shaContent`n```````n"
+          $winShaContent = (Get-Content -Path $winShaPath -Raw).Trim()
+          $linuxShaContent = (Get-Content -Path $linuxShaPath -Raw).Trim()
+          $notesHeader = "### SHA-256 Checksums`n`n``````n$winShaContent`n$linuxShaContent`n```````n"
 
-          gh release create "v$version" "$zipPath" "$shaPath" `
+          gh release create "v$version" "$winZipPath" "$winShaPath" "$linuxTarPath" "$linuxShaPath" `
             --repo "${{ github.repository }}" `
             --title "OGS Launcher v$version" `
             --notes "$notesHeader" `

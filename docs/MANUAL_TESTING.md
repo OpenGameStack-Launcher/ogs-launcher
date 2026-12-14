@@ -2300,9 +2300,49 @@ After completing all editor tests, move to installed-build testing with same rep
 
 ---
 
+## Release Test 1.1: Linux Package Extraction, Permission, and Launch Check
+
+**Objective:** Verify that the Linux release packaging script produces a valid `.tar.gz` bundle with `0755` executable permissions, matching SHA-256 checksum, and a launchable binary on Ubuntu/Linux x86_64.
+
+**Prerequisites:**
+- Ubuntu 22.04+ / 26.04 LTS x86_64 (or compatible Linux desktop)
+- Godot 4.7.2 Stable Linux x86_64 binary and Linux export templates installed in `~/.local/share/godot/export_templates/4.7.2.stable/` (for local packaging) OR downloaded `OGS-Launcher-linux-x86_64-<version>.tar.gz` and `.tar.gz.sha256` release artifacts
+
+**Steps:**
+1. (If building locally) Run the Linux packaging script from the repository root:
+   ```bash
+   bash ./scripts/release/build_release_package.sh --version 0.0.0-smoke --skip-tests
+   ```
+2. Verify the SHA-256 checksum:
+   ```bash
+   (cd artifacts/release && sha256sum -c OGS-Launcher-linux-x86_64-0.0.0-smoke.tar.gz.sha256)
+   ```
+3. Inspect archive entries and confirm executable permissions (`-rwxr-xr-x`):
+   ```bash
+   tar -tzvf artifacts/release/OGS-Launcher-linux-x86_64-0.0.0-smoke.tar.gz
+   ```
+4. Extract the archive into a temporary test folder and confirm permissions on disk:
+   ```bash
+   mkdir -p /tmp/ogs_linux_test
+   tar -xzf artifacts/release/OGS-Launcher-linux-x86_64-0.0.0-smoke.tar.gz -C /tmp/ogs_linux_test
+   ls -la /tmp/ogs_linux_test/OGS-Launcher-linux-x86_64-0.0.0-smoke/
+   ```
+5. Launch the binary:
+   ```bash
+   cd /tmp/ogs_linux_test/OGS-Launcher-linux-x86_64-0.0.0-smoke
+   ./OGS-Launcher.x86_64
+   ```
+
+**Expected Results:**
+- ✅ `sha256sum -c` prints `OK` and exits with code 0
+- ✅ `tar -tzvf` shows `OGS-Launcher-linux-x86_64-<version>/OGS-Launcher.x86_64` with `0755` (`-rwxr-xr-x`) permissions alongside `OGS-Launcher.pck` and `README.txt`
+- ✅ `./OGS-Launcher.x86_64` launches cleanly without requiring a manual `chmod +x` step
+
+---
+
 ## Release Test 2: GitHub Actions Automated Release Dispatch
 
-**Objective:** Verify that `.github/workflows/release.yml` triggers via workflow_dispatch, validates input, executes build and tests, tags the commit, and publishes the release.
+**Objective:** Verify that `.github/workflows/release.yml` triggers via workflow_dispatch, validates input, executes dual-OS Windows and Linux builds and tests, tags the commit, and publishes the release.
 
 **Prerequisites:**
 - Remote `main` branch clean and passing CI
@@ -2330,8 +2370,9 @@ After completing all editor tests, move to installed-build testing with same rep
    ```
 
 **Expected Results:**
-- ✅ `build-win64` job succeeds: executes headless tests, exports release binary, patches metadata, and uploads artifacts
-- ✅ `publish-release` job succeeds: tags `v<version>`, creates standard Latest release (not prerelease), attaches ZIP and SHA-256 assets, and includes SHA-256 checksum in release description
+- ✅ `build-win64` job succeeds: executes headless tests, exports release binary, patches metadata, and uploads `release-artifacts-win64`
+- ✅ `build-linux64` job succeeds: executes headless tests, exports Linux binary, verifies `0755` permissions and `.tar.gz` checksum, and uploads `release-artifacts-linux64`
+- ✅ `publish-release` job succeeds: tags `v<version>`, creates standard Latest release (not prerelease), attaches all four assets (`.zip`, `.zip.sha256`, `.tar.gz`, `.tar.gz.sha256`), and includes both SHA-256 checksums in release description
 - ✅ No duplicate releases or orphan tags created on build failure
 
 ---
@@ -2347,4 +2388,4 @@ After completing all editor tests, move to installed-build testing with same rep
 
 ---
 
-Last updated: **December 14, 2026** (Added Dual-OS Linux Seal for Delivery `.tar.gz`, Unix permissions, and symlink verification steps)
+Last updated: **December 14, 2026** (Added Linux release package verification and Dual-OS GitHub Actions release dispatch steps)

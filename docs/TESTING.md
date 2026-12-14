@@ -29,7 +29,7 @@ godot --headless --script res://tests/test_runner.gd
 Expected output:
 ```
 TestRunner: Test library isolated to C:\Users\[user]\AppData\Local/OGS_TEST/Library
-tests passed: 2768
+tests passed: 2813
 tests failed: 0
 TestRunner: Cleaned up test library at C:\Users\[user]\AppData\Local/OGS_TEST/Library
 ```
@@ -84,7 +84,7 @@ The test runner will clean up this custom path after tests complete.
 
 Unit tests validate pure logic without instantiating UI nodes. These run quickly and focus on data validation, parsing, and business logic.
 
-**Current unit test suites (31 total, 38 suites across all categories, 2768 passing tests):**
+**Current unit test suites (31 total, 38 suites across all categories, 2813 passing tests):**
 
 - **[tests/stack_manifest_tests.gd](tests/stack_manifest_tests.gd)** - Validates `ogs_stack.json` loading, schema compliance, and error codes.
   - Valid manifests pass
@@ -368,14 +368,16 @@ Unit tests validate pure logic without instantiating UI nodes. These run quickly
   - Preserves Godot URI schemes (`res://`, `user://`) while normalizing path components
   - Validates root directory containment via `is_path_under_root()` (case-sensitive on Linux/Unix, case-insensitive on Windows)
 
-- **[tests/release_packaging_tests.gd](tests/release_packaging_tests.gd)** - Validates release packaging contract, export presets, semantic version rules, and workflow files.
-  - Windows Desktop preset defined in `export_presets.cfg` without hardcoded machine paths or private keys
+- **[tests/release_packaging_tests.gd](tests/release_packaging_tests.gd)** - Validates dual-OS release packaging contracts, export presets, semantic version rules, and workflow files.
+  - Both `"Windows Desktop"` (`[preset.0]`) and `"Linux"` (`[preset.1]`, `platform="Linux"`, `binary_format/architecture="x86_64"`, `export_path="artifacts/release/OGS-Launcher-linux-x86_64/OGS-Launcher.x86_64"`) presets defined in `export_presets.cfg` without hardcoded Windows/POSIX paths or private keys
   - Strict semantic version validation (`X.Y.Z`) accepting clean numbers and rejecting `v` prefix or `-alpha` suffix
-  - `build_release_package.ps1` parameterization (`-Version`, `-GodotPath`, `-RcEditPath`, `-SkipTests`, `-SkipZip`) and artifact naming
+  - `build_release_package.ps1` parameterization (`-Version`, `-GodotPath`, `-RcEditPath`, `-SkipTests`, `-SkipZip`) and Windows artifact naming
+  - `build_release_package.sh` contract: strict LF line endings (zero CR bytes), bash shebang + `set -euo pipefail`, `--version`, `--godot-path`, `--skip-tests`, `--skip-archive`, `"Linux"` export, `chmod 0755`, `.tar.gz` + `sha256sum`, and `.gitattributes` `*.sh text eol=lf` enforcement
+  - Version synchronization between `ProjectSettings` `application/config/version`, `build_release_package.ps1`, and `build_release_package.sh`
   - Clean `README.txt` generation and retirement of `README_ALPHA.txt` and `build_alpha_package.ps1`
   - Valid multi-size Windows icon file presence at `Images/logo.ico`
   - Canonical `docs/RELEASE_PACKAGING.md` presence and retirement of `docs/ALPHA_PACKAGING.md`
-  - GitHub Actions CI (`.github/workflows/ci.yml`) and Release (`.github/workflows/release.yml`) configuration contracts
+  - Dual-OS GitHub Actions CI (`.github/workflows/ci.yml`: `windows-latest` + `ubuntu-latest`), Release (`.github/workflows/release.yml`: `build-win64`, `build-linux64`, `needs: [build-win64, build-linux64]`, `.zip.sha256`, `.tar.gz.sha256`), and `.agents/skills/release-management/SKILL.md` four-asset checklist
 
 - **[tests/remote_project_cloner_tests.gd](tests/remote_project_cloner_tests.gd)** - Validates RemoteProjectCloner service and PortableGit resolution (17 tests).
   - Valid remote URLs accepted across https://, http:// (local LAN mirrors), ssh://, and SCP-style syntax
@@ -699,22 +701,25 @@ godot --headless --script res://tests/test_runner.gd
 
 ## Continuous Integration
 
-Continuous integration is orchestrated via GitHub Actions (`.github/workflows/ci.yml`) on `windows-latest`.
+Continuous integration is orchestrated via GitHub Actions (`.github/workflows/ci.yml`) across two parallel jobs (`windows-latest` and `ubuntu-latest`).
 
 ### Triggers & Verification Gates
 - **Pre-Merge PR Verification (`workflow_dispatch`):** Rather than triggering automatically on every pull request push or documentation commit, CI is manually dispatched by the `pr_reviewer` agent against `<headRefName>` once all review updates and documentation commits are staged. The PR review protocol strictly gates merge approval on CI exit status 0 (`gh workflow run ci.yml --ref <headRefName>`, `gh run watch <run_id> --exit-status`).
 - **Main Branch Validation (`push`):** Pushes and merges targeting `main` automatically run CI to ensure post-merge branch integrity.
 
-The CI workflow executes the following verification gates:
+### Windows x64 Job (`test-and-package-smoke`)
 1. **Tooling Cache & Installation:** Installs and caches Godot 4.7.2 Stable (`Godot_v4.7.2-stable_win64_console.exe`), Windows export templates, and `rcedit-x64.exe` (v2.0.0).
 2. **Headless Editor Import:** Executes `godot --headless --editor --quit` to register class names, resources, and UID metadata.
-3. **Headless Test Suite:** Runs the full 38-suite headless test runner:
-   ```powershell
-   godot --headless -s res://tests/test_runner.gd
-   ```
-   Exit code 0 = all tests passed; exit code 1 = failures detected.
-4. **Packaging Smoke Check:** Runs `build_release_package.ps1` with `-Version 0.0.0-ci -SkipTests -SkipZip` to verify that Windows executable export and deterministic `rcedit` icon/metadata stamping succeed.
-5. **Metadata Verification:** Inspects exported `OGS-Launcher.exe` file version info (`FileVersion`, `ProductVersion`, `CompanyName`, `ProductName`, `FileDescription`) using PowerShell `(Get-Item $exe).VersionInfo` to catch export regressions before merge.
+3. **Headless Test Suite:** Runs the full 38-suite headless test runner (`godot --headless -s res://tests/test_runner.gd`, exit code 0 = pass).
+4. **Packaging Smoke Check:** Runs `build_release_package.ps1` with `-Version 0.0.0-ci -SkipTests -SkipZip` to verify Windows executable export and deterministic `rcedit` icon/metadata stamping.
+5. **Metadata Verification:** Inspects exported `OGS-Launcher.exe` file version info (`FileVersion`, `ProductVersion`, `CompanyName`, `ProductName`, `FileDescription`) using PowerShell `(Get-Item $exe).VersionInfo`.
+
+### Linux x64 Job (`test-and-package-smoke-linux`)
+1. **Tooling Cache & Installation:** Installs and caches Godot 4.7.2 Stable (`Godot_v4.7.2-stable_linux.x86_64`) and Linux export templates into `~/.local/share/godot/export_templates/4.7.2.stable/`.
+2. **Headless Editor Import:** Executes `godot --headless --editor --quit`.
+3. **Headless Test Suite:** Runs the full 38-suite headless test runner (`godot --headless -s res://tests/test_runner.gd`) natively on `ubuntu-latest`.
+4. **Packaging Smoke Check:** Runs `bash ./scripts/release/build_release_package.sh --version 0.0.0-ci --skip-tests` to produce `OGS-Launcher-linux-x86_64-0.0.0-ci.tar.gz` and `.tar.gz.sha256`.
+5. **Archive & Checksum Verification:** Verifies `0755` executable permissions on `OGS-Launcher.x86_64` via `test -x` and `tar -tzvf`, and verifies SHA-256 integrity via `sha256sum -c`.
 
 ## Troubleshooting
 
